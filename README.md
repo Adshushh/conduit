@@ -224,11 +224,13 @@ The Python indexer lives in `indexer/`. Its Python libraries are not committed; 
 
 Every push to `main` that changes `indexer/` runs [`.github/workflows/deploy-indexer.yml`](.github/workflows/deploy-indexer.yml). The workflow:
 1. installs the libraries for Python 3.13 (the AppSail stack) next to the code. If you change the AppSail Python version in Catalyst, change `PYTHON_VERSION` in the workflow to match,
-2. runs `indexer/ci/smoke_test.py`, which checks the app imports and that `/`, `/privacy`, `/terms` and `/flux.png` answer,
+2. runs the unit tests in `indexer/tests/` (routing, duplicate detection, org secrets and separation, reminders, chunking; all offline, with fakes for Pinecone, GitHub and the AI), then `indexer/ci/smoke_test.py`, which checks the app imports and that `/`, `/privacy`, `/terms` and `/flux.png` answer. If anything fails, nothing is deployed,
 3. deploys to Catalyst AppSail (development environment) with `catalyst deploy appsail`,
 4. checks that the live service reports `"ok": true`.
 
 You can also start it by hand: **Actions → Deploy indexer → Run workflow**.
+
+To run the tests on your own computer, from `indexer/` with the libraries installed (`pip install -r requirements.txt`): `python -m unittest discover -s tests`, or one file with `python tests/test_router.py`.
 
 **One-time setup** in GitHub → Settings → Secrets and variables → Actions:
 

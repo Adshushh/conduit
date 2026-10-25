@@ -1,0 +1,297 @@
+"""Routing: AI reply parsing, blame, people matching and owner scoring."""
+import unittest
+from unittest import mock
+
+import support
+from support import Response
+
+import router
+
+
+def hit(path, lines="1-40", text="code"):
+    return {"path": path, "lines": lines, "text": text, "score": 0.5}
+
+
+def blame_range(start, end, login="", email="", name="Dev"):
+    user = {"login": login} if login else None
+    return {"startingLine": start, "endingLine": end,
+            "commit": {"author": {"name": name, "email": email, "user": user}}}
+
+
+def blame_payload(ranges, field="defaultBranchRef"):
+    return {"data": {"repository": {field: {"target": {"blame": {"ranges": ranges}}}}}}
+
+
+class ParseJsonTest(support.TestCase):
+    def test_plain_json(self):
+        self.assertEqual(router.parse_json('{"ranked": [1]}'), {"ranked": [1]})
+
+    def test_code_fence(self):
+        self.assertEqual(router.parse_json('```json\n{"note": "x"}\n```'), {"note": "x"})
+
+    def test_text_around_json(self):
+        self.assertEqual(router.parse_json('Sure! {"ranked": [0]} Hope that helps.'), {"ranked": [0]})
+
+    def test_not_json(self):
+        with self.assertRaises(ValueError):
+            router.parse_json("no json here")
+
+
+class ToIndexTest(support.TestCase):
+    hits = [hit("src/a.py"), hit("src/ui/button.tsx"), hit("b.py")]
+
+    def test_int(self):
+        self.assertEqual(router.to_index(1, self.hits), 1)
+
+    def test_out_of_range(self):
+        self.assertIsNone(router.to_index(3, self.hits))
+        self.assertIsNone(router.to_index(-1, self.hits))
+
+    def test_bool_is_not_an_index(self):
+        self.assertIsNone(router.to_index(True, self.hits))
+
+    def test_bracketed_and_string_numbers(self):
+        self.assertEqual(router.to_index("[2]", self.hits), 2)
+        self.assertEqual(router.to_index("0", self.hits), 0)
+
+    def test_file_name_or_path(self):
+        self.assertEqual(router.to_index("button.tsx", self.hits), 1)
+        self.assertEqual(router.to_index("src/a.py", self.hits), 0)
+        self.assertIsNone(router.to_index("missing.py", self.hits))
+
+
+class CleanNoteTest(support.TestCase):
+    hits = [hit("src/auth/login.py"), hit("src/ui/favorite-button.component.ts")]
+
+    def test_bracket_reference_becomes_file_name(self):
+        note = router.clean_note("The bug is in [1].", self.hits)
+        self.assertEqual(note, "The bug is in favorite-button.component.ts.")
+
+    def test_parenthesised_reference(self):
+        note = router.clean_note("Login fails ([0]) on submit.", self.hits)
+        self.assertEqual(note, "Login fails (login.py) on submit.")
+
+    def test_snippet_words_removed(self):
+        note = router.clean_note("See snippet 0 and the token check (snippets 0, 1).", self.hits)
+        self.assertNotIn("snippet", note.lower())
+
+    def test_unknown_reference_dropped(self):
+        self.assertEqual(router.clean_note("Broken in [7].", self.hits), "Broken in.")
+
+
+class PickFilesTest(support.TestCase):
+    def test_distinct_files_in_ranked_order(self):
+        hits = [hit("a.py", "1-40"), hit("a.py", "33-72"), hit("b.py"), hit("c.py"), hit("d.py")]
+        files = router.pick_files(hits, [3, 0])
+        self.assertEqual([f["path"] for f in files], ["c.py", "a.py", "b.py"])
+
+    def test_search_order_without_ai(self):
+        hits = [hit("a.py"), hit("b.py")]
+        self.assertEqual([f["path"] for f in router.pick_files(hits, [])], ["a.py", "b.py"])
+
+
+class MatchCliqTest(support.TestCase):
+    people = {"adshushh": "adesh@acme.com", "dev@acme.com": "dev.cliq@acme.com", "alice": "alice@acme.com"}
+
+    def match(self, login="", email=""):
+        return router.match_cliq({"login": login, "email": email}, self.people, set(self.people.values()))
+
+    def test_by_login(self):
+        self.assertEqual(self.match(login="adshushh"), "adesh@acme.com")
+
+    def test_by_noreply_email(self):
+        self.assertEqual(self.match(email="12345+alice@users.noreply.github.com"), "alice@acme.com")
+        self.assertEqual(self.match(email="alice@users.noreply.github.com"), "alice@acme.com")
+
+    def test_by_commit_email(self):
+        self.assertEqual(self.match(email="dev@acme.com"), "dev.cliq@acme.com")
+
+    def test_commit_email_is_a_linked_cliq_email(self):
+        self.assertEqual(self.match(email="alice@acme.com"), "alice@acme.com")
+
+    def test_nobody(self):
+        self.assertEqual(self.match(login="stranger", email="s@else.com"), "")
+
+
+class IsBotTest(support.TestCase):
+    def test_bots(self):
+        self.assertTrue(router.is_bot("dependabot[bot]", "", ""))
+        self.assertTrue(router.is_bot("", "", "github-actions"))
+
+    def test_person(self):
+        self.assertFalse(router.is_bot("Adesh", "adesh@acme.com", "adshushh"))
+
+
+class BlameFileTest(support.TestCase):
+    def blame(self, payload, status=200, ref=None, start=10, end=30):
+        with mock.patch.object(router.requests, "post", return_value=Response(status, payload)) as post:
+            result = router.blame_file("acme", "app", "tok", "src/a.py", start, end, ref)
+        return result, post
+
+    def test_counts_only_lines_inside_the_chunk(self):
+        ranges = [blame_range(1, 15, login="Alice"),       # 10-15 -> 6 lines
+                  blame_range(16, 40, email="Bob@Acme.com"),  # 16-30 -> 15 lines
+                  blame_range(50, 60, login="carol")]      # outside
+        owners, _ = self.blame(blame_payload(ranges))
+        self.assertEqual(owners["alice"]["lines"], 6)
+        self.assertEqual(owners["bob@acme.com"]["lines"], 15)
+        self.assertNotIn("carol", owners)
+
+    def test_bots_are_skipped(self):
+        owners, _ = self.blame(blame_payload([blame_range(10, 30, login="dependabot[bot]")]))
+        self.assertEqual(owners, {})
+
+    def test_same_author_adds_up(self):
+        ranges = [blame_range(10, 12, login="alice"), blame_range(20, 21, login="alice")]
+        owners, _ = self.blame(blame_payload(ranges))
+        self.assertEqual(owners["alice"]["lines"], 5)
+
+    def test_branch_query(self):
+        payload = blame_payload([blame_range(10, 30, login="alice")], field="ref")
+        owners, post = self.blame(payload, ref="develop")
+        self.assertEqual(owners["alice"]["lines"], 21)
+        self.assertEqual(post.call_args.kwargs["json"]["variables"]["ref"], "refs/heads/develop")
+
+    def test_missing_branch(self):
+        with self.assertRaises(router.BranchMissing):
+            self.blame({"data": {"repository": {"ref": None}}}, ref="gone")
+
+    def test_rejected_token(self):
+        with self.assertRaises(router.RouteError) as ctx:
+            self.blame({}, status=401)
+        self.assertIn("401", str(ctx.exception))
+
+    def test_no_blame_returned(self):
+        with self.assertRaises(router.RouteError) as ctx:
+            self.blame({"data": {"repository": None}, "errors": [{"message": "Could not resolve"}]})
+        self.assertIn("Could not resolve", str(ctx.exception))
+
+
+class RouteTest(support.TestCase):
+    """route() end to end, with fake search and blame."""
+
+    hits = [hit("src/a.py", "1-40"), hit("src/b.py", "1-40"), hit("src/c.py", "1-40"), hit("src/d.py")]
+
+    def run_route(self, blames, people=None, llm=None, ai=None, ref=""):
+        req = {"repo": "acme/app", "namespace": "acme", "token": "tok", "title": "Login fails",
+               "description": "Error after submit", "severity": "high", "people": people or {}, "ref": ref}
+
+        def fake_blame(owner, repo, token, path, start, end, ref=None):
+            value = blames.get(path, {})
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        patches = [mock.patch.object(router, "search_chunks", return_value=list(self.hits)),
+                   mock.patch.object(router, "blame_file", side_effect=fake_blame)]
+        if ai is not None:
+            patches.append(mock.patch.object(router, "llm_triage", return_value=ai))
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        return router.route(req, "fake-host", "key", llm)
+
+    @staticmethod
+    def owner(lines, login="", email=""):
+        return {"lines": lines, "name": login or email, "login": login, "email": email}
+
+    def test_score_is_lines_times_file_weight(self):
+        blames = {"src/a.py": {"alice": self.owner(10, login="alice")},   # 10 x 3 = 30
+                  "src/b.py": {"bob": self.owner(20, login="bob")},       # 20 x 2 = 40
+                  "src/c.py": {"alice": self.owner(5, login="alice")}}    # 5 x 1 = 5
+        result = self.run_route(blames)
+        scores = {c["key"]: c["score"] for c in result["candidates"]}
+        self.assertEqual(scores, {"alice": 35, "bob": 40})
+        self.assertEqual(result["candidates"][0]["key"], "bob")
+        self.assertEqual([f["path"] for f in result["files"]], ["src/a.py", "src/b.py", "src/c.py"])
+
+    def test_people_mapping_merges_login_and_email(self):
+        blames = {"src/a.py": {"alice": self.owner(10, login="alice")},
+                  "src/b.py": {"alice@old.com": self.owner(10, email="alice@old.com")}}
+        people = {"Alice": "Alice@Acme.com", "alice@old.com": "alice@acme.com"}
+        result = self.run_route(blames, people=people)
+        self.assertEqual(len(result["candidates"]), 1)
+        self.assertEqual(result["candidates"][0]["cliq"], "alice@acme.com")
+        self.assertEqual(result["candidates"][0]["score"], 10 * 3 + 10 * 2)
+
+    def test_unlinked_author_has_no_cliq_user(self):
+        result = self.run_route({"src/a.py": {"zed": self.owner(3, login="zed")}})
+        self.assertEqual(result["candidates"][0]["cliq"], "")
+
+    def test_ai_ranking_changes_file_order(self):
+        ai = {"ranked": [2, 0], "note": "Token check in c.py.", "questions": ["Which browser?"], "model": "m"}
+        result = self.run_route({}, ai=ai)
+        self.assertEqual([f["path"] for f in result["files"]], ["src/c.py", "src/a.py", "src/b.py"])
+        self.assertTrue(result["ai_used"])
+        self.assertEqual(result["note"], "Token check in c.py.")
+        self.assertEqual(result["questions"], ["Which browser?"])
+
+    def test_ai_error_falls_back_to_search_order(self):
+        result = self.run_route({}, ai={"error": "AI call failed (503)"})
+        self.assertFalse(result["ai_used"])
+        self.assertEqual(result["files"][0]["path"], "src/a.py")
+        self.assertTrue(any("AI call failed" in w for w in result["warnings"]))
+
+    def test_blame_error_becomes_a_warning(self):
+        blames = {"src/a.py": router.RouteError("GitHub blame failed (502)"),
+                  "src/b.py": {"bob": self.owner(4, login="bob")}}
+        result = self.run_route(blames)
+        self.assertIn("GitHub blame failed (502)", result["warnings"])
+        self.assertEqual(result["candidates"][0]["key"], "bob")
+
+    def test_no_search_hits(self):
+        req = {"repo": "acme/app", "namespace": "acme", "title": "x", "description": "y"}
+        with mock.patch.object(router, "search_chunks", return_value=[]):
+            with self.assertRaises(router.RouteError):
+                router.route(req, "fake-host", "key")
+
+    def test_bad_branch_name_is_ignored(self):
+        result = self.run_route({}, ref="bad branch; rm -rf")
+        self.assertEqual(result["debug"]["ref"], "(default branch)")
+
+    def test_file_links(self):
+        result = self.run_route({}, ref="develop")
+        self.assertEqual(result["files"][0]["url"], "https://github.com/acme/app/blob/develop/src/a.py#L1-L40")
+
+    def test_token_is_never_in_the_result(self):
+        result = self.run_route({})
+        self.assertNotIn("tok", str(result["debug"]["token"]))
+
+
+class LlmTriageTest(support.TestCase):
+    hits = [hit("src/a.py"), hit("src/b.py")]
+    llm = {"key": "k", "base": "https://llm.example/v1", "model": "openai/gpt-oss-120b", "quickml": {}}
+
+    def triage(self, response, ask=True):
+        with mock.patch.object(router.requests, "post", return_value=response) as post:
+            return router.llm_triage(self.llm, "t", "d", "high", self.hits, ask), post
+
+    def test_off_without_a_key(self):
+        self.assertIsNone(router.llm_triage({"key": "", "quickml": {}}, "t", "d", "", self.hits, True))
+
+    def test_reads_the_reply(self):
+        content = '{"ranked": ["[1]", 0, 0, 9], "note": "See [1].", "questions": ["Steps?", ""]}'
+        reply = Response(200, {"choices": [{"message": {"content": content}}]})
+        result, post = self.triage(reply)
+        self.assertEqual(result["ranked"], [1, 0])
+        self.assertEqual(result["note"], "See b.py.")
+        self.assertEqual(result["questions"], ["Steps?"])
+        self.assertEqual(post.call_args.kwargs["timeout"], router.LLM_TIMEOUT)
+        self.assertEqual(post.call_args.kwargs["json"]["reasoning_effort"], "low")
+
+    def test_no_questions_when_not_asked(self):
+        content = '{"ranked": [0], "note": "", "questions": ["Steps?"]}'
+        result, _ = self.triage(Response(200, {"choices": [{"message": {"content": content}}]}), ask=False)
+        self.assertEqual(result["questions"], [])
+
+    def test_http_error(self):
+        result, _ = self.triage(Response(503, {}))
+        self.assertIn("503", result["error"])
+
+    def test_reply_not_json(self):
+        result, _ = self.triage(Response(200, {"choices": [{"message": {"content": "no idea"}}]}))
+        self.assertIn("error", result)
+
+
+if __name__ == "__main__":
+    unittest.main()

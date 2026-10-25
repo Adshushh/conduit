@@ -46,6 +46,11 @@ jobs:
             --python-version "$PYTHON_VERSION" --implementation cp \
             --platform manylinux2014_x86_64 --only-binary=:all:
 
+      # run against the built folder, so they test exactly what gets deployed
+      - name: Unit tests
+        working-directory: build
+        run: python -m unittest discover -s tests -v
+
       - name: Smoke test
         working-directory: build
         run: python ci/smoke_test.py
@@ -81,7 +86,7 @@ jobs:
           CATALYST_PROJECT: ${{ vars.CATALYST_PROJECT || secrets.CATALYST_PROJECT }}
           CATALYST_ORG: ${{ vars.CATALYST_ORG || secrets.CATALYST_ORG }}
         run: |
-          rm -rf build/ci
+          rm -rf build/ci build/tests
           stack="python_${PYTHON_VERSION//./_}"
           npm install -g zcatalyst-cli@1.29.0
           catalyst deploy appsail \

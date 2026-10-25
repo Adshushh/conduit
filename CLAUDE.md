@@ -52,7 +52,7 @@ Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bu
 ### Indexer environment variables
 `CONDUIT_SECRET`, `CONDUIT_REGISTER_KEY`, `PINECONE_API_KEY`, `PINECONE_INDEX=conduit`, `LLM_API_KEY` (Groq), `QUICKML_URL`, `QUICKML_ENDPOINT_KEY`, `QUICKML_ORG`, `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, optional `TICK_MINUTES`.
 
-Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bundled libraries). Pushing to `main` deploys it to AppSail through `.github/workflows/deploy-indexer.yml` (libraries built for Python 3.13, the AppSail stack, set by `PYTHON_VERSION` in the workflow; smoke test, `catalyst deploy appsail`, live health check). The `tests/` suites (`python3 tests/test_x.py indexer`) were not in the zip; add them to `indexer/tests/` and to the workflow when available.
+Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bundled libraries). Pushing to `main` deploys it to AppSail through `.github/workflows/deploy-indexer.yml` (libraries built for Python 3.13, the AppSail stack, set by `PYTHON_VERSION` in the workflow; smoke test, `catalyst deploy appsail`, live health check). Tests are in `indexer/tests/` (stdlib `unittest`, no network: Pinecone, GitHub, Cliq and the AI are faked). Run `python -m unittest discover -s tests` from `indexer/`, or one file as `python tests/test_router.py`. CI runs them before every deploy; a failure blocks it. Add a test with every indexer change.
 
 ## Extension components (standard names)
 
