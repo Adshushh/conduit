@@ -230,6 +230,8 @@ The Deluge source lives in `handlers/`, numbered to match the component table in
 | `bot/` | 17 Flux |
 | `incoming-webhook/` | 18 |
 
+**Pasting into Cliq.** `python3 tools/paste.py` copies each handler that changed since your last publish to the clipboard, with the three keys filled in, and tells you which component it goes into: open it in Cliq, Ctrl+A, Ctrl+V, Save, press Enter. Use `--all` for every handler, `--list` to see what changed, or give numbers (`python3 tools/paste.py 05 06`). The keys are asked for once and kept in `.conduit-secrets`, which is git-ignored. Needs `xclip` (`sudo apt install xclip`), or `wl-clipboard` on Wayland.
+
 **Placeholders.** Fill these in inside Cliq after pasting. Never commit the real values.
 - `01` line 260: `PASTE_APP_KEY` (Marketplace incoming-webhook app key)
 - `10` line 86: `PASTE_REGISTER_KEY`
