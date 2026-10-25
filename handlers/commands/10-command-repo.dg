@@ -228,6 +228,29 @@ if(services.size() > 0)
 					if(state == "ready")
 					{
 						indexText = "Indexed (" + ifnull(st.get("chunks"),0) + " chunks)";
+						// auto re-index on push, and when it last ran
+						autoInfo = st.get("auto_update");
+						if(autoInfo != null && ifnull(autoInfo.get("state"),"").toString() == "on")
+						{
+							indexText = indexText + " · Auto";
+							updatedText = ifnull(autoInfo.get("updated_at"),"").toString();
+							if(updatedText.matches("[0-9]{9,11}"))
+							{
+								agoMins = ((zoho.currenttime.toLong() / 1000 - updatedText.toLong()) / 60).toLong();
+								if(agoMins < 60)
+								{
+									indexText = indexText + ", updated " + agoMins.toString() + " min ago";
+								}
+								else if(agoMins < 1440)
+								{
+									indexText = indexText + ", updated " + (agoMins / 60).toLong().toString() + " h ago";
+								}
+								else
+								{
+									indexText = indexText + ", updated " + (agoMins / 1440).toLong().toString() + " d ago";
+								}
+							}
+						}
 					}
 					else if(state == "running")
 					{
@@ -260,7 +283,7 @@ if(services.size() > 0)
 
 buttons = List();
 buttons.add({"label":"Add repo","type":"+","key":"create","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
-buttons.add({"label":"Re-index","type":"+","key":"edit","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+buttons.add({"label":"Edit repo","type":"+","key":"edit","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 buttons.add({"label":"Remove repo","type":"-","key":"delete","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 buttons.add({"label":"Team leads","type":"+","key":"teamleads","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 buttons.add({"label":"Settings","type":"+","key":"settings","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});

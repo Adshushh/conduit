@@ -18,7 +18,7 @@ For people building the extension itself, see [For developers of Conduit](#for-d
 
 ### Before you start
 - You need permission to install extensions in your Cliq organization.
-- For each project, you need a **GitHub access token** that can read the repository. A fine-grained token with **Contents: Read-only** on that repository is enough.
+- For each project, you need a **GitHub access token** for the repository: a fine-grained token with **Contents: Read-only** and **Webhooks: Read and write** (the second one lets Conduit re-index automatically after every push).
 - Decide who the **team lead** is for each project. Every project must have one, and they must be a member of your Cliq organization.
 
 ### Step 1: Install Conduit
@@ -57,7 +57,7 @@ In `/repo`, click **Add repo** and fill in:
 | Access token | The GitHub token from "Before you start" |
 | Team lead | Pick a member of your organization |
 
-Conduit checks the token, the repository and the branch with GitHub, saves the project, and starts **indexing** the code. Indexing can take a few minutes on a large repository. Run `/repo` again to see the progress in the **Index** column: *Indexing…* turns into *Indexed (N chunks)*.
+Conduit checks the token, the repository and the branch with GitHub, saves the project, and starts **indexing** the code. It also sets up **auto re-index**: after every push to the branch, only the changed files are indexed again. For this the token needs **Webhooks: Read and write** as well; without it the card says *Auto re-index: Off*, and you can use **Edit repo** to rebuild by hand. Indexing can take a few minutes on a large repository. Run `/repo` again to see the progress in the **Index** column: *Indexing…* turns into *Indexed (N chunks)*, with *· Auto, updated 5 min ago* once pushes start updating it.
 
 Repeat this for every project.
 
@@ -84,7 +84,7 @@ You can turn reminders off again from the same button.
 ### Day-to-day admin tasks
 | Task | How |
 |---|---|
-| Re-index after big code changes, or switch branch | `/repo` → **Re-index**. Leave the branch blank to keep the current one, and the token blank to keep the current one. |
+| Change a project's branch or token | `/repo` → **Edit repo**. Leave the branch or token blank to keep the current one. The index is rebuilt in the background, and bugs keep routing with the old one until it's ready. |
 | Change a project's team lead | `/repo` → **Team leads** |
 | Remove a project | `/repo` → **Remove repo**. This also deletes its code index and duplicate-detection memory. |
 | See or change developer links | `/link` |
@@ -98,7 +98,8 @@ You can turn reminders off again from the same button.
 | "The indexer rejected the secret" | Your org's secret is wrong. Contact the Conduit team, or fix it in **Settings** if you host your own indexer. |
 | "GitHub rejected that token" | The token has expired or can't read the repository. Create a new one with Contents: Read-only. |
 | "Couldn't check organization membership" | Re-authorize the `conduitcliq` connection in the extension's settings. |
-| Index column says *Failed* | Click **Re-index**. If it fails again, check the token and the branch. |
+| Index column says *Failed* | Click **Edit repo** and save to rebuild. If it fails again, check the token and the branch. |
+| *Auto re-index: Off* | Give the GitHub token **Webhooks: Read and write**, then **Edit repo** and save. |
 
 ---
 

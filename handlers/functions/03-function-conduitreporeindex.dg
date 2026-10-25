@@ -1,5 +1,6 @@
-// conduitreporeindex  -  Form function (Re-index repository)
-// Re-indexes a project, optionally changing its GitHub token or team lead first.
+// conduitreporeindex  -  Form function (Edit repository)
+// Changes a project branch or GitHub token, then rebuilds its index in the background.
+// Bugs keep routing with the old index until the new one is ready.
 values = form.get("values");
 pick = values.get("servicename").get("value").toString();
 servicename = pick;
@@ -130,9 +131,10 @@ catch (err)
 // ---- ask the hosted indexer to index this repo ----
 indexState = "Not started";
 indexNote = "";
+autoText = "";
 if(indexer.get("url") == null || indexer.get("secret") == null)
 {
-	indexNote = "Connect the indexer in Settings, then use Re-index.";
+	indexNote = "Connect the indexer in Settings, then use Edit repo.";
 }
 else
 {
@@ -160,6 +162,27 @@ else
 		{
 			indexState = "In progress";
 			indexNote = "Indexing usually takes 1–2 minutes. Run /repo to check progress.";
+			// automatic re-index on push: on when GitHub accepted the webhook
+			try
+			{
+				indexReply = indexResp.get("responseText").toString().toMap();
+				autoInfo = indexReply.get("auto_update");
+				if(autoInfo != null)
+				{
+					if(ifnull(autoInfo.get("state"),"").toString() == "on")
+					{
+						autoText = "On: changed files are re-indexed after every push";
+					}
+					else
+					{
+						autoText = "Off: " + ifnull(autoInfo.get("reason"),"").toString();
+					}
+				}
+			}
+			catch (err)
+			{
+				autoText = "";
+			}
 		}
 		else if(indexCode == 409)
 		{
@@ -174,7 +197,7 @@ else
 		else
 		{
 			indexState = "Failed";
-			indexNote = "The indexer returned " + indexCode + ". Try Re-index again.";
+			indexNote = "The indexer returned " + indexCode + ". Try Edit repo again.";
 			info indexResp;
 		}
 	}
@@ -204,4 +227,8 @@ if(ifnull(svc.get("branch"),"").toString() != "")
 rows.add({"Team lead":leadText});
 rows.add({"Access token":tokenText});
 rows.add({"Indexing":indexState});
-return {"text":indexNote,"card":{"title":"Re-indexing repository","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+if(autoText != "")
+{
+	rows.add({"Auto re-index":autoText});
+}
+return {"text":indexNote,"card":{"title":"Repository updated","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};

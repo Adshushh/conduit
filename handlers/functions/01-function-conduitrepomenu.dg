@@ -287,7 +287,7 @@ if(key == "edit")
 	inputs.add(projectInput);
 	inputs.add({"label":"Branch","name":"branch","type":"text","placeholder":"Leave blank to keep the current branch","mandatory":false});
 	inputs.add({"label":"Access token","name":"token","type":"text","placeholder":"Unchanged","mandatory":false});
-	return {"type":"form","title":"Re-index repository","name":"conduitreporeindex","button_label":"Re-index","inputs":inputs,"action":{"type":"invoke.function","name":"conduitreporeindex"}};
+	return {"type":"form","title":"Edit repository","name":"conduitreporeindex","hint":"Change the branch or token. The index is rebuilt in the background and bugs keep routing meanwhile.","button_label":"Save and rebuild","inputs":inputs,"action":{"type":"invoke.function","name":"conduitreporeindex"}};
 }
 if(key == "teamleads")
 {

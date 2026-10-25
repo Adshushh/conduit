@@ -137,7 +137,7 @@ catch (err)
 // ---- block duplicates ----
 if(services.containsKey(servicename))
 {
-	return {"type":"form_error","text":"A project named " + servicename + " already exists.","inputs":{"servicename":"Choose another name, or use Re-index"}};
+	return {"type":"form_error","text":"A project named " + servicename + " already exists.","inputs":{"servicename":"Choose another name, or use Edit repo"}};
 }
 for each existingName in services.keys()
 {
@@ -239,9 +239,10 @@ if(leadText == "")
 // ---- ask the hosted indexer to index this repo ----
 indexState = "Not started";
 indexNote = "";
+autoText = "";
 if(indexer.get("url") == null || indexer.get("secret") == null)
 {
-	indexNote = "Connect the indexer in Settings, then use Re-index.";
+	indexNote = "Connect the indexer in Settings, then use Edit repo.";
 }
 else
 {
@@ -269,6 +270,27 @@ else
 		{
 			indexState = "In progress";
 			indexNote = "Indexing usually takes 1–2 minutes. Run /repo to check progress.";
+			// automatic re-index on push: on when GitHub accepted the webhook
+			try
+			{
+				indexReply = indexResp.get("responseText").toString().toMap();
+				autoInfo = indexReply.get("auto_update");
+				if(autoInfo != null)
+				{
+					if(ifnull(autoInfo.get("state"),"").toString() == "on")
+					{
+						autoText = "On: changed files are re-indexed after every push";
+					}
+					else
+					{
+						autoText = "Off: " + ifnull(autoInfo.get("reason"),"").toString();
+					}
+				}
+			}
+			catch (err)
+			{
+				autoText = "";
+			}
 		}
 		else if(indexCode == 409)
 		{
@@ -283,14 +305,14 @@ else
 		else
 		{
 			indexState = "Failed";
-			indexNote = "The indexer returned " + indexCode + ". Try Re-index.";
+			indexNote = "The indexer returned " + indexCode + ". Try Edit repo.";
 			info indexResp;
 		}
 	}
 	catch (err)
 	{
 		indexState = "Failed";
-		indexNote = "The indexer couldn't be reached. Try Re-index in a minute.";
+		indexNote = "The indexer couldn't be reached. Try Edit repo in a minute.";
 	}
 }
 rows = List();
@@ -302,4 +324,8 @@ if(branch != "")
 }
 rows.add({"Team lead":leadText});
 rows.add({"Indexing":indexState});
+if(autoText != "")
+{
+	rows.add({"Auto re-index":autoText});
+}
 return {"text":indexNote,"card":{"title":"Repository added","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
