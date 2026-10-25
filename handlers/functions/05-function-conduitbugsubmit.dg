@@ -771,11 +771,168 @@ if(newAssignee == "")
 			}
 		}
 	}
+	// ---- the team lead card, laid out as slides ----
+	leadCardText = "*" + shortTitle + "*\n" + shortDesc;
+	if(routeError != "")
+	{
+		leadCardText = leadCardText + "\n\n⚠️ " + routeError;
+	}
+	leadSlides = List();
+	detailRows = List();
+	detailRows.add({"Project":svcName + " (" + owner + "/" + repo + ")"});
+	detailRows.add({"Severity":severity});
+	detailRows.add({"Reported by":reporterLine});
+	if(routeNotes != "")
+	{
+		detailRows.add({"Routing notes":routeNotes});
+	}
+	detailSlide = Map();
+	detailSlide.put("type","label");
+	detailSlide.put("title","Details");
+	detailSlide.put("data",detailRows);
+	leadSlides.add(detailSlide);
+	if(aiNote != "")
+	{
+		noteSlide = Map();
+		noteSlide.put("type","text");
+		noteSlide.put("title","AI note");
+		noteSlide.put("data",aiNote);
+		leadSlides.add(noteSlide);
+	}
+	fileItems = List();
+	for each lf in files
+	{
+		fileItems.add("[" + lf.get("path").toString() + "](" + lf.get("url").toString() + ") · lines " + lf.get("lines").toString());
+	}
+	if(fileItems.size() > 0)
+	{
+		fileSlide = Map();
+		fileSlide.put("type","list");
+		fileSlide.put("title","Likely files");
+		fileSlide.put("data",fileItems);
+		leadSlides.add(fileSlide);
+	}
+	// routing confidence: the meter only when the lead is asked to choose
+	confRows = List();
+	if(lowConfidence)
+	{
+		filled10 = (chosenPct.toDecimal() / 10).round(0);
+		meter10 = "";
+		for each step10 in {1,2,3,4,5,6,7,8,9,10}
+		{
+			if(step10 <= filled10)
+			{
+				meter10 = meter10 + "▰";
+			}
+			else
+			{
+				meter10 = meter10 + "▱";
+			}
+		}
+		confRows.add({"Confidence":meter10 + " " + chosenPct.toString() + "% (minimum " + minConfidence.toString() + "%)"});
+	}
+	if(whereText != "")
+	{
+		whereShown = whereText;
+		if(whereShown.length() > 1)
+		{
+			whereShown = whereShown.subString(0,1).toUpperCase() + whereShown.subString(1);
+		}
+		confRows.add({"Where":whereShown});
+	}
+	// who: a one-line verdict from the two strongest candidates
+	whoVerdict = "";
+	if(candidates.size() > 0)
+	{
+		firstCand = candidates.get(0);
+		firstName = ifnull(firstCand.get("name"),"").toString();
+		firstShare = "";
+		if(firstCand.get("share") != null)
+		{
+			firstShare = firstCand.get("share").toString();
+		}
+		if(ifnull(firstCand.get("cliq"),"").toString() == "")
+		{
+			whoVerdict = "Most of the code is by " + firstName + ", who is not linked to a Cliq user";
+		}
+		else if(candidates.size() > 1)
+		{
+			secondCand = candidates.get(1);
+			secondShare = "";
+			if(secondCand.get("share") != null)
+			{
+				secondShare = secondCand.get("share").toString();
+			}
+			whoVerdict = firstName + " " + firstShare + "%, " + ifnull(secondCand.get("name"),"").toString() + " " + secondShare + "%";
+			if(firstShare.matches("[0-9]{1,3}") && secondShare.matches("[0-9]{1,3}"))
+			{
+				if(firstShare.toLong() - secondShare.toLong() < 15)
+				{
+					whoVerdict = "Close call: " + whoVerdict;
+				}
+			}
+		}
+		else if(firstShare != "")
+		{
+			whoVerdict = "Clear owner: " + firstName + " has " + firstShare + "% of the matched code";
+		}
+	}
+	if(whoVerdict != "")
+	{
+		confRows.add({"Who":whoVerdict});
+	}
+	if(confRows.size() > 0)
+	{
+		confSlide = Map();
+		confSlide.put("type","label");
+		confSlide.put("title","Routing confidence");
+		confSlide.put("data",confRows);
+		leadSlides.add(confSlide);
+	}
+	// likely owners: who they are on GitHub and in Cliq, and their share of the code
+	ownerRows = List();
+	for each oc in candidates
+	{
+		if(ownerRows.size() < 4)
+		{
+			ocKey = ifnull(oc.get("key"),"").toString();
+			ocGithub = ocKey;
+			if(ocKey != "" && !ocKey.contains("@"))
+			{
+				ocGithub = "@" + ocKey;
+			}
+			ocCliq = ifnull(oc.get("cliq"),"").toString();
+			if(ocCliq == "")
+			{
+				ocCliq = "Not linked";
+			}
+			ocShare = "—";
+			if(oc.get("share") != null)
+			{
+				ocShare = oc.get("share").toString() + "%";
+			}
+			ownerRow = Map();
+			ownerRow.put("Developer",ifnull(oc.get("name"),ocKey).toString());
+			ownerRow.put("GitHub",ocGithub);
+			ownerRow.put("Cliq user",ocCliq);
+			ownerRow.put("Share",ocShare);
+			ownerRows.add(ownerRow);
+		}
+	}
+	if(ownerRows.size() > 0)
+	{
+		ownerSlide = Map();
+		ownerSlide.put("type","table");
+		ownerSlide.put("title","Likely owners");
+		ownerSlide.put("data",{"headers":{"Developer","GitHub","Cliq user","Share"},"rows":ownerRows});
+		leadSlides.add(ownerSlide);
+	}
 	adminsDelivered = true;
 	try
 	{
 		dmMsg = Map();
-		dmMsg.put("text",leadText);
+		dmMsg.put("text",leadCardText);
+		dmMsg.put("slides",leadSlides);
 		dmMsg.put("card",{"title":leadTitle,"theme":"modern-inline"});
 		dmMsg.put("buttons",leadButtons);
 		dmMsg.put("userids",escalateTo);
