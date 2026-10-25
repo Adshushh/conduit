@@ -52,7 +52,7 @@ Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bu
 ### Indexer environment variables
 `CONDUIT_SECRET`, `CONDUIT_REGISTER_KEY`, `PINECONE_API_KEY`, `PINECONE_INDEX=conduit`, `LLM_API_KEY` (Groq), `QUICKML_URL`, `QUICKML_ENDPOINT_KEY`, `QUICKML_ORG`, `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, optional `TICK_MINUTES`.
 
-Latest build: `conduit-indexer-v14.zip` (not in this repo; only the Deluge handlers live under `handlers/`). Tests live in `tests/`, run one at a time as `python3 tests/test_x.py indexer`. All suites must pass before shipping.
+Latest build: `conduit-indexer-v14.zip` (not in this repo; only the Deluge handlers live under `handlers/<type>/`). Tests live in `tests/`, run one at a time as `python3 tests/test_x.py indexer`. All suites must pass before shipping.
 
 ## Extension components (standard names)
 
