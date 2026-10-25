@@ -23,6 +23,9 @@ if(data.get("action") != "tick")
 	return Map();
 }
 
+// unowned bugs are collected per team lead and sent as one message at the end
+leadDigest = Map();
+maxLeadReminders = 3;
 statusList = {"Open","Needs info"};
 for each wanted in statusList
 {
@@ -312,37 +315,24 @@ for each wanted in statusList
 						}
 						else if(assignee == "unassigned")
 						{
-							// nobody owns it yet: keep reminding the team lead every interval
-							// until they accept it, forward it to someone, or close it as wont fix
-							if(status == "Open")
+							// nobody owns it yet: remind the team lead every interval, at most 3 times,
+							// in one grouped message per lead; after that it only shows in the daily digest
+							if(status == "Open" && reminders < maxLeadReminders)
 							{
-								cardText = tcText;
-								openButtons = List();
-								openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-								openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-								openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-								openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 								nagCount = reminders + 1;
-								cardText = cardText + "\n\n⏰ *Still nobody owns this bug* (reminder " + nagCount + "). Accept it, forward it to a developer, or close it as won't fix.";
-								delivered = true;
-								try
+								shortName = tTitle.toString();
+								if(shortName.length() > 60)
 								{
-									dmMsg = Map();
-									dmMsg.put("text",cardText);
-									dmMsg.put("slides",tcLeadSlides);
-									dmMsg.put("card",{"title":ticketId + " · Still needs an owner","theme":"modern-inline"});
-									dmMsg.put("buttons",openButtons);
-									dmMsg.put("userids",escalateTo);
-									dmResp = zoho.cliq.postToBot(botName,dmMsg);
-									if(dmResp != null && dmResp.get("code") != null)
-									{
-										delivered = false;
-									}
+									shortName = shortName.subString(0,59) + "…";
 								}
-								catch (err)
+								leadLine = "• *" + ticketId + "* · " + shortName + " · " + tSeverity.toString() + " · reminder " + nagCount.toString() + " of " + maxLeadReminders.toString();
+								leadLines = List();
+								if(leadDigest.get(escalateTo) != null)
 								{
-									delivered = false;
+									leadLines = leadDigest.get(escalateTo);
 								}
+								leadLines.add(leadLine);
+								leadDigest.put(escalateTo,leadLines);
 								zoho.cliq.updateRecord(routeDb,routeId,{"reminders":nagCount,"changedat":nowMs},"conduitdata");
 							}
 						}
@@ -495,6 +485,32 @@ for each wanted in statusList
 				info "reminder skipped for " + ifnull(t.get("ticketid"),"?") + ": " + err;
 			}
 		}
+	}
+}
+// ---- one message per team lead with every unowned bug that is due ----
+for each leadKey in leadDigest.keys()
+{
+	dueLines = leadDigest.get(leadKey);
+	dueText = "";
+	for each dueLine in dueLines
+	{
+		dueText = dueText + "\n" + dueLine;
+	}
+	headText = "⏰ *" + dueLines.size().toString() + " bugs still need an owner*";
+	if(dueLines.size() == 1)
+	{
+		headText = "⏰ *1 bug still needs an owner*";
+	}
+	try
+	{
+		digestMsg = Map();
+		digestMsg.put("text",headText + dueText + "\n\nAssign them from *My tickets → Needs an owner*, or from their cards in this chat.");
+		digestMsg.put("userids",leadKey);
+		zoho.cliq.postToBot(botName,digestMsg);
+	}
+	catch (err)
+	{
+		info "could not remind " + leadKey;
 	}
 }
 return Map();

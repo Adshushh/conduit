@@ -77,7 +77,7 @@ In `/repo`, click **Reminders**, then **Turn on**. Cliq asks you for a webhook t
 
 With reminders on, Conduit checks open tickets every 30 minutes. How long a bug can wait depends on its severity: **Blocker** 1 hour, **High** 2 hours, **Medium** the interval in Settings, **Low** twice that.
 - If a developer hasn't acted on a ticket within the reminder interval, Flux reminds them. If they stay silent after the reminder, the ticket moves to the next most likely developer.
-- If a ticket has no owner, the team lead is reminded every interval until they accept it, forward it or close it.
+- If a ticket has no owner, the team lead gets **one** reminder message per check listing every unowned bug that's due, up to 3 reminders per bug. After that, it only appears in the daily digest.
 
 You can turn reminders off again from the same button.
 

@@ -443,7 +443,7 @@ if(op == "attach")
 	}
 	fresh.put(me,{"rec":recordId,"until":nowMs + 1800000});
 	zoho.cliq.extension.setProperties({"attach":fresh.toString()});
-	return {"text":"📎 Send the screenshots for *" + ticketId + "* · " + tTitle + " to Flux now. Anything you send in the next 30 minutes is added to this report."};
+	return {"text":"📎 *Open your chat with Flux* and send the screenshots for *" + ticketId + "* · " + tTitle + " there. Images posted in channels can't be attached. Anything you send to Flux in the next 30 minutes is added to this report."};
 }
 else if(op == "accept")
 {
