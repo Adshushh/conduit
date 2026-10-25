@@ -1,0 +1,199 @@
+// Flux bot  -  Message Handler
+// Images sent to Flux are attached to one of the senders open bug reports and
+// forwarded to whoever is handling it. Anything else gets a short help reply.
+botName = "flux";
+// Cliq finds an extensions bot only when the request carries the extensions app key:
+// My Extensions -> Conduit -> Connectors -> App key. Sandbox key (starts with sbx-) while
+// testing, the Marketplace key before publishing (see the build guide, steps 12 and 14).
+appKey = "PASTE_APP_KEY";
+// Your Cliq data centre: https://cliq.zoho.com for US accounts, https://cliq.zoho.in for India.
+cliqBase = "https://cliq.zoho.com";
+dbName = "conduittickets";
+nowMs = zoho.currenttime.toLong();
+me = user.get("email").toLowerCase();
+
+if(attachments == null || attachments.toString() == "" || attachments.toString() == "[]")
+{
+	return {"text":"Hi " + user.get("first_name") + "! Type */bug* in any chat to report a bug.\nTo add screenshots to a report, tap *Add screenshots* on it and send the images here."};
+}
+
+// ---- the senders open reports, newest first ----
+openStates = {"Needs info","Open","In progress","Fixed"};
+byId = Map();
+ticketIds = List();
+for each wanted in openStates
+{
+	listResp = zoho.cliq.getRecords(dbName,{"criteria":"status==" + wanted,"limit":100});
+	if(listResp.get("status") != null && listResp.get("status").equalsIgnoreCase("SUCCESS"))
+	{
+		for each t in listResp.get("list")
+		{
+			meta = t.get("meta").toList();
+			if(meta.size() >= 4 && meta.get(3).toLowerCase() == me)
+			{
+				byId.put(t.get("ticketid"),t);
+				ticketIds.add(t.get("ticketid"));
+			}
+		}
+	}
+}
+if(ticketIds.size() == 0)
+{
+	return {"text":"You don't have an open bug report. Use */bug* first, then add screenshots to it."};
+}
+ticketIds = ticketIds.sort(false);
+
+// ---- which report? the one picked in the last 30 minutes, else the only one ----
+attachMap = Map();
+try
+{
+	p = zoho.cliq.extension.getProperties("attach");
+	if(p != null && p.get("attach") != null)
+	{
+		attachMap = p.get("attach").toMap();
+	}
+}
+catch (err)
+{
+	attachMap = Map();
+}
+ticket = Map();
+choice = attachMap.get(me);
+if(choice != null && choice.get("until").toLong() > nowMs)
+{
+	for each tid in ticketIds
+	{
+		if(byId.get(tid).get("id").toString() == choice.get("rec").toString())
+		{
+			ticket = byId.get(tid);
+		}
+	}
+}
+if(ticket.size() == 0 && ticketIds.size() == 1)
+{
+	ticket = byId.get(ticketIds.get(0));
+}
+if(ticket.size() == 0)
+{
+	pickButtons = List();
+	shown = 0;
+	for each tid in ticketIds
+	{
+		if(shown < 5)
+		{
+			t = byId.get(tid);
+			label = tid + " · " + t.get("title");
+			if(label.length() > 40)
+			{
+				label = label.subString(0,39) + "…";
+			}
+			pickButtons.add({"label":label,"type":"+","key":"attach-" + t.get("id"),"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			shown = shown + 1;
+		}
+	}
+	return {"text":"You have " + ticketIds.size() + " open bug reports. Which one are these screenshots for? Pick one, then send the images again.","buttons":pickButtons};
+}
+
+recordId = ticket.get("id").toString();
+ticketId = ticket.get("ticketid");
+tTitle = ticket.get("title");
+tService = ticket.get("meta").toList().get(1);
+assignee = ifnull(ticket.get("assignee"),"unassigned");
+
+// ---- who receives it: the assignee, else the projects team lead, else the first admin ----
+target = assignee;
+if(target == "unassigned")
+{
+	target = "";
+	try
+	{
+		p = zoho.cliq.extension.getProperties("services");
+		if(p != null && p.get("services") != null)
+		{
+			svc = p.get("services").toMap().get(tService);
+			if(svc != null)
+			{
+				target = ifnull(svc.get("teamlead"),"").toString().trim().toLowerCase();
+			}
+		}
+	}
+	catch (err)
+	{
+		target = "";
+	}
+	if(target == "")
+	{
+		try
+		{
+			p = zoho.cliq.extension.getProperties("admins");
+			if(p != null && p.get("admins") != null)
+			{
+				target = p.get("admins").toString().toList(",").get(0).trim().toLowerCase();
+			}
+		}
+		catch (err)
+		{
+			target = "";
+		}
+	}
+}
+if(target == "")
+{
+	return {"text":"Couldn't find anyone to send this to for " + ticketId + "."};
+}
+
+// ---- say what is coming, then forward each image as the bot ----
+zoho.cliq.postToBot(botName,{"text":"📎 *" + ticketId + "* · " + tTitle + "\nScreenshot from " + me,"userids":target});
+sent = 0;
+failed = "";
+names = "";
+for each f in attachments
+{
+	names = names + "• " + f.getFileName() + "\n";
+	f.setParamName("files");
+	parts = List();
+	parts.add(f);
+	parts.add({"paramName":"user_id","content":target,"stringPart":"true"});
+	try
+	{
+		resp = invokeurl
+		[
+			url :cliqBase + "/api/v2/bots/" + botName + "/files?appkey=" + zoho.encryption.urlEncode(appKey)
+			type :POST
+			files:parts
+			connection:"conduitcliq"
+			detailed:true
+		];
+		code = resp.get("responseCode").toLong();
+		if(code >= 200 && code < 300)
+		{
+			sent = sent + 1;
+		}
+		else
+		{
+			failed = failed + "\n" + code + " " + resp.get("responseText").toString();
+		}
+	}
+	catch (err)
+	{
+		failed = failed + "\n" + err;
+	}
+}
+if(sent == 0)
+{
+	return {"text":"Couldn't attach that to " + ticketId + "." + failed};
+}
+
+// ---- note it on the ticket, so anyone it moves to later knows screenshots exist ----
+details = ifnull(ticket.get("details"),"").toString();
+if(!details.contains("*Screenshots:*"))
+{
+	details = details + "\n\n*Screenshots:*\n";
+}
+details = details + names;
+if(details.length() > 990)
+{
+	details = details.subString(0,990);
+}
+zoho.cliq.updateRecord(dbName,recordId,{"details":details});
+return {"text":"📎 Attached to *" + ticketId + "* · " + tTitle};

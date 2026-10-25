@@ -1,0 +1,122 @@
+# Conduit — notes for Claude
+
+Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bug reports to the developer who wrote the broken code. Its bot is **Flux**. A hosted Python service (the **indexer**) does the heavy lifting: code search, git blame, AI triage, duplicate detection and reminder ticks.
+
+## How the user wants to work
+- **Ideate first, build only after they say go.** Don't start writing code while a design is still being discussed.
+- Give **complete, ready-to-paste handler files**, not fragments. When only one line changes, give the exact line number and the before/after text.
+- Go step by step, and say exactly which handler each file is pasted into.
+- When asking for a test, include a ready-to-paste bug title, description, project and severity.
+- Keep UI text professional and short.
+- Never ask the user to paste or screenshot API keys, tokens or secrets. Those belong in Catalyst environment variables. If a secret shows up in a screenshot, recommend rotating it.
+- Prefer separate functions over growing one big handler.
+
+## Accounts and environments
+- Zoho account: conduit.cliq@gmail.com. Cliq org **943640019**, US data centre: `https://cliq.zoho.com`.
+- Indexer (Catalyst AppSail, development environment): `https://conduit-indexer-10137053285.development.catalystappsail.com`
+- Every change goes out through **Publish** in the extension. The installed (published) copy is what the team uses, and its storage, app key, endpoints **and bot unique name** are separate from the sandbox.
+- **Bot unique name in the published copy is `flux`.** In the sandbox it is `conduitflux`. All handlers use `flux` (`botName = "flux";` / `postToBot("flux", …)`), so Flux cards fail in the sandbox.
+- Marketplace incoming-webhook endpoint (used in `conduitrepomenu` for reminders): app **8855**.
+
+## Architecture
+1. **Cliq extension (Deluge)** — commands, buttons, forms, widget, scheduler, bot, incoming webhook.
+2. **Indexer** (Flask on Catalyst AppSail): `app.py`, `router.py`, `tickets.py`, `index_repo.py`, `registry.py`, `quickml.py`.
+3. **Pinecone** index `conduit` with integrated embedding (multilingual-e5-large).
+   - Code namespaces: `<tenant>-<project>`.
+   - Ticket memory for duplicate detection: `tickets-<tenant>-<project>`.
+   - Reminder registry: `__registry`.
+4. **AI triage:** Catalyst QuickML (GLM-4.7-Flash) first, Groq `openai/gpt-oss-120b` as the fallback. Timeouts are 12 s and 10 s.
+5. **Catalyst cron** `conduittick` (every 30 min) calls `GET /tick` with header `X-Conduit-Secret`. That pings each org's extension Incoming Webhook Handler, which sends the reminders.
+
+### Multi-org
+- On first `/repo`, an org calls `POST /register` with header `X-Conduit-Register` (= `CONDUIT_REGISTER_KEY`). It gets back a per-org secret `cdt_<tenant>_<hmac>`, which is saved in the extension property `indexer`.
+- All indexer calls send that secret as `X-Conduit-Secret`. The indexer scopes every namespace by tenant.
+
+### Indexer endpoints
+| Endpoint | What it does |
+|---|---|
+| `POST /index` | Index a repo, with optional `ref` (branch) |
+| `POST /forget` | Delete a project's code index and ticket memory |
+| `POST /route` | Find the code behind a bug, then blame and score the authors |
+| `POST /tickets/add`, `/tickets/remove`, `/tickets/similar` | Duplicate detection |
+| `POST /tickets/clear` | Forget all ticket memory of a project; used by `/sweep` (v14) |
+| `GET /status?namespace=` | Index state and chunk count |
+| `POST /register` | Per-org secret |
+| `POST /reminders/connect`, `/reminders/disconnect` | Per-org reminder tokens |
+| `GET/POST /tick` | Reminder ticks |
+| `GET /` | Health; shows the AI chain |
+| `/privacy`, `/terms` | Legal pages |
+
+`/route` logs one line per call: `CONDUIT {"event":"route", …}`. It contains hits, the files picked, blame authors per file, matches, timings and warnings. The token is never logged. Warnings also appear on the ticket card as "Routing notes".
+
+### Indexer environment variables
+`CONDUIT_SECRET`, `CONDUIT_REGISTER_KEY`, `PINECONE_API_KEY`, `PINECONE_INDEX=conduit`, `LLM_API_KEY` (Groq), `QUICKML_URL`, `QUICKML_ENDPOINT_KEY`, `QUICKML_ORG`, `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, optional `TICK_MINUTES`.
+
+Latest build: `conduit-indexer-v14.zip` (not in this repo; only the Deluge handlers live under `handlers/`). Tests live in `tests/`, run one at a time as `python3 tests/test_x.py indexer`. All suites must pass before shipping.
+
+## Extension components (standard names)
+
+| File | Component | Type |
+|---|---|---|
+| 01 | `conduitrepomenu` | Button function: every button on the `/repo` card (Add repo, Re-index, Remove, Team leads, Settings, Reminders, Developers, link approvals) |
+| 02 | `conduitrepoadd` | Form function: Add repository |
+| 03 | `conduitreporeindex` | Form function: Re-index (project dropdown and optional branch) |
+| 04 | `conduitreporemove` | Form function: Remove repository |
+| 05 | `conduitbugsubmit` | Form function: files and routes a bug |
+| 06 | `conduitticketaction` | Button function: ticket card buttons |
+| 07 | `conduitformsubmit` | Form function, one handler for several forms told apart by form name: `settings`, `linkdev`, `unlinkdev`, `teamleads`, `ticketnote` |
+| 08 | `conduitduplicate` | Button function: the "Already reported?" card |
+| 09 | `conduitwidgetaction` | Widget button function |
+| 10 | `/repo` | Command execution handler (admins only) |
+| 11 | `/bug` | Command |
+| 12 | `/link` | Command |
+| 13 | Report as bug | Message action |
+| 14, 15 | My tickets widget | Tabs and view |
+| 16 | `conduitdigest` | Scheduler, daily 9:30 Asia/Kolkata |
+| 17 | Flux | Bot message handler |
+| 18 | Extension incoming webhook | Reminder logic, called by `/tick` |
+| 19 | `/sweep` | Command: checkbox form of what to delete |
+| 20 | `conduitsweepform` | Form function: validates the choice and returns a "Sweep now" card |
+| 21 | `conduitsweepaction` | Button function: deletes. Each card runs once, using a one-time id in the key, recorded in property `lastsweep` |
+
+- **Databases:** `conduittickets` (ticketid, title, status, assignee, meta, details) and `conduitroutes` (ticketrec, candidates, declined, pending, questions, reminders, changedat).
+- **Ticket statuses:** Open, In progress, Needs info, Fixed, Closed, Won't fix, Draft, Merged.
+- **Connections:** `conduitcliq` (ZohoCliq.Webhooks.CREATE, **ZohoCliq.Users.READ**), `conduitdata` (StorageData.ALL, Webhooks.CREATE), `conduitmsg` (Messages.UPDATE, Messages.READ).
+- **Extension properties:** `services` (project → {owner, repo, token, namespace, teamlead, branch}), `people` (GitHub name or commit email → Cliq email), `admins` (comma list), `indexer` ({url, secret}), `routing`, `autoremind`, `lastsweep`.
+
+### Placeholders to fill when pasting
+- `01` line 223: `endpoint = "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=PASTE_APP_KEY";` — the Marketplace incoming-webhook app key. Redacted in git; fill it in when pasting.
+- `10` line 88: `registerKey = "PASTE_REGISTER_KEY";` — the real `CONDUIT_REGISTER_KEY`. New orgs can't register without it.
+- `17` line 8: `appKey = "PASTE_APP_KEY";` — the extension app key (Marketplace key for the published copy).
+
+## Product rules (decided with the user)
+- **Only members of the org.** Every email entered (team lead, admins, linked developers, `/link name email`, Forward) is checked with Cliq's Users API: `GET https://cliq.zoho.com/api/v2/users?status=active&search=<email>` through connection `conduitcliq`, requiring an exact `email_id` match. People pickers (`native_select`, `data_source: contacts`) are used where possible.
+- **GitHub names keep their case** (`Adshushh` stays `Adshushh`). Commit emails are lowercased. Lookups ignore case, and re-linking replaces the old entry.
+- **Team lead is mandatory.** It's picked in Add repo and edited through `/repo → Team leads`. Re-index has no team-lead field.
+- **Branch is typed.** In Add repo, blank means the default branch. In Re-index, blank keeps the current branch. Typed branches are checked against GitHub.
+- **Routing:** search → AI ranks the files → blame on the top 3 files → score = lines × file weight (3/2/1) → map authors through `people`. Nobody linked or matched means "Needs an owner", sent to the team lead (or the admins if there's no lead).
+- **Ticket updates go to the reporter's Flux chat** (`originChat = "dm"`), never back into the channel the bug was filed from.
+- **Non-admin `/link name`** sends Approve/Decline cards to every admin in Flux.
+- **`/sweep`** offers only non-empty items. Repositories can be swept only together with Tickets when tickets exist. Confirmation is the Cliq confirm dialog on "Sweep now".
+- "Only visible to you" cards can't be edited or have their buttons removed. Make their buttons idempotent or state-aware.
+
+## Deluge editor quirks in this account (strict editor)
+- **Never put an apostrophe inside a `//` comment.** Apostrophes inside double-quoted strings are fine.
+- In `conduitrepomenu`, `invokeurl` and `getUrl` stopped saving past a certain point, so that file uses **`postUrl(url, body, headers, false)`** only. Other handlers use `invokeurl` normally.
+- An error anywhere inside an `if … else if …` chain is reported at the chain's first block. Split into separate `if` blocks (each ending in `return`) to find it.
+- **Avoid:**
+  - `for each` over chained calls like `x.toLowerCase().toList(",")`. Assign the list to a variable first.
+  - Map literals that mix text, booleans and numbers. Build them with `.put()`.
+  - `ifnull` with mixed types.
+  - Map literals with variable keys. Use `.put()`.
+  - Reusing a loop variable as an ordinary variable.
+- Always `.toString()` map values before concatenating them.
+- `postToBot` returns null or a map without `code` on success. Check `resp.get("code") != null` for failure.
+- Components must be created **inside the extension**, or calls fail with "getProperties not allowed without connection".
+
+## Still open
+1. Put the real register key back in `/repo` before sharing the extension.
+2. Rotate the leaked Zoho Self Client secret, `CONDUIT_REGISTER_KEY` and QuickML endpoint key.
+3. Update the build guide PDF: bot name `flux`, typed branch, mandatory team lead, Team leads form, org-only checks, `/sweep`.
+4. The Users API lookup is hard-coded to `cliq.zoho.com`. Orgs on other data centres would need their own host.
+5. Two-person tests in the installed copy, then docs and a demo script.

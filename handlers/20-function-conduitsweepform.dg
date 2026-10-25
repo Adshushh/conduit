@@ -1,0 +1,72 @@
+// conduitsweepform  -  Form function (the Sweep form)
+// Checks the choice and returns a summary card. Nothing is deleted here; the Sweep now button does that.
+me = user.get("email").toLowerCase();
+admins = "";
+try
+{
+	p = zoho.cliq.extension.getProperties("admins");
+	if(p != null && p.get("admins") != null)
+	{
+		admins = p.get("admins").toString().toLowerCase();
+	}
+}
+catch (err)
+{
+	admins = "";
+}
+if(!admins.toList(",").contains(me))
+{
+	return {"type":"form_error","text":"Only Conduit administrators can use /sweep."};
+}
+values = form.get("values");
+itemsText = ifnull(values.get("items"),"").toString();
+pickTickets = itemsText.contains("sw_tickets");
+pickRepos = itemsText.contains("sw_repos");
+pickLinks = itemsText.contains("sw_links");
+pickAdmins = itemsText.contains("sw_admins");
+if(!pickTickets && !pickRepos && !pickLinks && !pickAdmins)
+{
+	return {"type":"form_error","text":"Choose at least one thing to delete.","inputs":{"items":"Choose at least one"}};
+}
+hasTickets = ifnull(values.get("hastickets"),"yes").toString();
+if(pickRepos && !pickTickets && hasTickets == "yes")
+{
+	return {"type":"form_error","text":"Repositories can only be swept together with Tickets.","inputs":{"items":"Tick Tickets as well, or untick Repositories"}};
+}
+// ---- what the Sweep now button will delete ----
+chosen = List();
+summaryRows = List();
+if(pickTickets)
+{
+	chosen.add("tickets");
+	summaryRows.add({"Tickets":"Every ticket, its routing record and duplicate detection. The My tickets widget empties."});
+}
+if(pickRepos)
+{
+	chosen.add("repos");
+	summaryRows.add({"Repositories":"Every project, its team lead and branch, and its code index."});
+}
+if(pickLinks)
+{
+	chosen.add("links");
+	summaryRows.add({"Developer links":"Every GitHub to Cliq link."});
+}
+if(pickAdmins)
+{
+	chosen.add("admins");
+	summaryRows.add({"Administrators":"Everyone except you (" + me + ")."});
+}
+chosenText = "";
+for each chosenItem in chosen
+{
+	if(chosenText != "")
+	{
+		chosenText = chosenText + ",";
+	}
+	chosenText = chosenText + chosenItem;
+}
+sweepButtons = List();
+// a one-time id, so this card can only run its sweep once
+sweepRun = zoho.currenttime.toLong().toString();
+sweepButtons.add({"label":"Sweep now","type":"-","key":"sweep~" + sweepRun + "~" + chosenText,"action":{"type":"invoke.function","data":{"name":"conduitsweepaction"},"confirm":{"title":"Delete these permanently?","description":"This cannot be undone."}}});
+return {"text":"You are about to permanently delete:","card":{"title":"Sweep","theme":"modern-inline"},"slides":{{"type":"label","data":summaryRows}},"buttons":sweepButtons};

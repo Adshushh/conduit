@@ -1,0 +1,109 @@
+// /sweep  -  Execution Handler
+// Admins only. Opens the Sweep form: tick what to delete (tickets, repositories, developer links, administrators).
+me = user.get("email").toLowerCase();
+admins = "";
+try
+{
+	p = zoho.cliq.extension.getProperties("admins");
+	if(p != null && p.get("admins") != null)
+	{
+		admins = p.get("admins").toString().toLowerCase();
+	}
+}
+catch (err)
+{
+	admins = "";
+}
+adminList = admins.toList(",");
+if(!adminList.contains(me))
+{
+	return {"text":"Only Conduit administrators can use /sweep."};
+}
+// ---- current counts, shown next to each box ----
+countStatuses = {"Open","In progress","Needs info","Fixed","Closed","Won't fix","Draft","Merged"};
+ticketCount = 0;
+for each countStatus in countStatuses
+{
+	countResp = zoho.cliq.getRecords("conduittickets",{"criteria":"status==" + countStatus,"limit":100});
+	if(countResp.get("status") != null && countResp.get("status").toString().equalsIgnoreCase("SUCCESS"))
+	{
+		for each countRec in countResp.get("list")
+		{
+			ticketCount = ticketCount + 1;
+		}
+	}
+}
+ticketText = ticketCount.toString();
+if(ticketCount >= 100)
+{
+	ticketText = "100+";
+}
+services = Map();
+try
+{
+	p = zoho.cliq.extension.getProperties("services");
+	if(p != null && p.get("services") != null)
+	{
+		services = p.get("services").toMap();
+	}
+}
+catch (err)
+{
+	services = Map();
+}
+people = Map();
+try
+{
+	p = zoho.cliq.extension.getProperties("people");
+	if(p != null && p.get("people") != null)
+	{
+		people = p.get("people").toMap();
+	}
+}
+catch (err)
+{
+	people = Map();
+}
+otherAdmins = adminList.size() - 1;
+// only what exists is offered
+sweepOptions = List();
+if(ticketCount > 0)
+{
+	sweepOptions.add({"label":"Tickets (" + ticketText + ")","value":"sw_tickets"});
+}
+if(services.size() > 0)
+{
+	repoLabel = "Repositories (" + services.size().toString() + ")";
+	if(ticketCount > 0)
+	{
+		repoLabel = repoLabel + ", only together with Tickets";
+	}
+	sweepOptions.add({"label":repoLabel,"value":"sw_repos"});
+}
+if(people.size() > 0)
+{
+	sweepOptions.add({"label":"Developer links (" + people.size().toString() + ")","value":"sw_links"});
+}
+if(otherAdmins > 0)
+{
+	sweepOptions.add({"label":"Administrators except you (" + otherAdmins.toString() + ")","value":"sw_admins"});
+}
+if(sweepOptions.size() == 0)
+{
+	return {"text":"There is nothing to sweep: no tickets, repositories, developer links or other administrators.","card":{"title":"Sweep","theme":"modern-inline"}};
+}
+hasTickets = "no";
+if(ticketCount > 0)
+{
+	hasTickets = "yes";
+}
+sweepInput = Map();
+sweepInput.put("type","checkbox");
+sweepInput.put("name","items");
+sweepInput.put("label","Delete");
+sweepInput.put("mandatory",true);
+sweepInput.put("options",sweepOptions);
+inputs = List();
+inputs.add(sweepInput);
+inputs.add({"type":"hidden","name":"hastickets","value":hasTickets});
+return {"type":"form","title":"Sweep","name":"sweep","hint":"Choose what to delete. You will confirm on the next step.","button_label":"Continue","inputs":inputs,"action":{"type":"invoke.function","name":"conduitsweepform"}};

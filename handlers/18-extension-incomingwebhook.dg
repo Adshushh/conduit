@@ -1,0 +1,293 @@
+// Conduit extension  -  Incoming Webhook Handler
+// The indexer ticks every workspace that turned on reminders (/repo -> Turn on reminders)
+// through this endpoint. It reminds people about tickets nobody has acted on, and moves
+// silent tickets to the next developer. Same checks as the Flux bots webhook.
+botName = "flux";
+dbName = "conduittickets";
+routeDb = "conduitroutes";
+nowMs = zoho.currenttime.toLong();
+// Webhooks run without a Cliq session: settings cant be read here and database
+// calls need the conduitdata connection. Each ticket carries what reminders need
+// in its meta field: severity,project,chat,reporter,escalate-to,remind-hours.
+data = Map();
+try
+{
+	data = body.toString().toMap();
+}
+catch (err)
+{
+	data = Map();
+}
+if(data.get("action") != "tick")
+{
+	return Map();
+}
+
+statusList = {"Open","Needs info"};
+for each wanted in statusList
+{
+	listResp = zoho.cliq.getRecords(dbName,{"criteria":"status==" + wanted,"limit":100},"conduitdata");
+	if(listResp.get("status") != null && listResp.get("status").equalsIgnoreCase("SUCCESS"))
+	{
+		for each t in listResp.get("list")
+		{
+			try
+			{
+				recordId = t.get("id").toString();
+				ticketId = t.get("ticketid");
+				status = t.get("status");
+				assignee = ifnull(t.get("assignee"),"unassigned");
+				tTitle = t.get("title");
+				tDetails = ifnull(t.get("details"),"");
+				meta = t.get("meta").toList();
+				tSeverity = meta.get(0);
+				tService = meta.get(1);
+				originChat = meta.get(2);
+				reporter = meta.get(3);
+				label = ticketId + " (" + tTitle + ")";
+				// tickets made before reminders were added have no escalation info; skip them
+				if(meta.size() < 6)
+				{
+					continue;
+				}
+				escalateTo = meta.get(4).replaceAll(";",",");
+				escalateName = "the " + tService + " team lead";
+				waitMs = (meta.get(5).toDecimal() * 3600000).toLong();
+				routeResp = zoho.cliq.getRecords(routeDb,{"criteria":"ticketrec==" + recordId},"conduitdata");
+				if(routeResp.get("status") != null && routeResp.get("status").equalsIgnoreCase("SUCCESS") && routeResp.get("list").size() > 0)
+				{
+					routeRec = routeResp.get("list").get(0);
+					routeId = routeRec.get("id").toString();
+					declined = ifnull(routeRec.get("declined"),"").toString();
+					reminders = ifnull(routeRec.get("reminders"),0).toLong();
+					changedAt = ifnull(routeRec.get("changedat"),nowMs).toLong();
+					candList = List();
+					try
+					{
+						candList = routeRec.get("candidates").toString().toJSONList();
+					}
+					catch (err)
+					{
+						candList = List();
+					}
+					if(nowMs - changedAt > waitMs)
+					{
+						if(status == "Needs info")
+						{
+							if(reminders == 0)
+							{
+								answerButtons = List();
+								answerButtons.add({"label":"Answer","type":"+","key":"answer-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+								remindMsg = {"text":"⏰ Reminder: " + label + " is waiting for your answer before a developer can work on it.","buttons":answerButtons};
+								sent = true;
+								try
+								{
+									notifyResp = zoho.cliq.postToChat(originChat,remindMsg,"conduitdata");
+									if(notifyResp != null && notifyResp.get("code") != null)
+									{
+										sent = false;
+									}
+								}
+								catch (err)
+								{
+									sent = false;
+								}
+								if(!sent)
+								{
+									try
+									{
+										remindMsg.put("userids",reporter);
+										zoho.cliq.postToBot(botName,remindMsg);
+									}
+									catch (err)
+									{
+										info "could not notify the reporter";
+									}
+								}
+								zoho.cliq.updateRecord(routeDb,routeId,{"reminders":1,"changedat":nowMs},"conduitdata");
+							}
+						}
+						else if(assignee == "unassigned")
+						{
+							// nobody owns it yet: keep reminding the team lead every interval
+							// until they accept it, forward it to someone, or close it as wont fix
+							if(status == "Open")
+							{
+								cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+								openButtons = List();
+								openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+								openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+								openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+								openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+								nagCount = reminders + 1;
+								cardText = "⏰ Still nobody owns this bug (reminder " + nagCount + "). Accept it, forward it to a developer, or close it as won't fix.\n\n" + cardText;
+								delivered = true;
+								try
+								{
+									dmMsg = Map();
+									dmMsg.put("text",cardText);
+									dmMsg.put("card",{"title":ticketId + " · Still needs an owner","theme":"modern-inline"});
+									dmMsg.put("buttons",openButtons);
+									dmMsg.put("userids",escalateTo);
+									dmResp = zoho.cliq.postToBot(botName,dmMsg);
+									if(dmResp != null && dmResp.get("code") != null)
+									{
+										delivered = false;
+									}
+								}
+								catch (err)
+								{
+									delivered = false;
+								}
+								zoho.cliq.updateRecord(routeDb,routeId,{"reminders":nagCount,"changedat":nowMs},"conduitdata");
+							}
+						}
+						else if(reminders == 0)
+						{
+							cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+							openButtons = List();
+							openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							cardText = "⏰ Reminder: this bug is still waiting for you.\n\n" + cardText;
+							delivered = true;
+							try
+							{
+								dmMsg = Map();
+								dmMsg.put("text",cardText);
+								dmMsg.put("card",{"title":ticketId + " · Reminder","theme":"modern-inline"});
+								dmMsg.put("buttons",openButtons);
+								dmMsg.put("userids",assignee);
+								dmResp = zoho.cliq.postToBot(botName,dmMsg);
+								if(dmResp != null && dmResp.get("code") != null)
+								{
+									delivered = false;
+								}
+							}
+							catch (err)
+							{
+								delivered = false;
+							}
+							zoho.cliq.updateRecord(routeDb,routeId,{"reminders":1,"changedat":nowMs},"conduitdata");
+						}
+						else
+						{
+							// reminded once already and still silent: move on
+							silent = assignee;
+							declined = declined + "," + silent;
+							newAssignee = "";
+							for each cand in candList
+							{
+								candEmail = ifnull(cand.get("cliq"),"").toString().toLowerCase();
+								if(newAssignee == "" && candEmail != "" && !declined.toList(",").contains(candEmail))
+								{
+									newAssignee = candEmail;
+								}
+							}
+							cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+							openButtons = List();
+							openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+							routeOutcome = "";
+							if(newAssignee != "")
+							{
+								delivered = true;
+								try
+								{
+									dmMsg = Map();
+									dmMsg.put("text",cardText);
+									dmMsg.put("card",{"title":ticketId + " · New bug for you","theme":"modern-inline"});
+									dmMsg.put("buttons",openButtons);
+									dmMsg.put("userids",newAssignee);
+									dmResp = zoho.cliq.postToBot(botName,dmMsg);
+									if(dmResp != null && dmResp.get("code") != null)
+									{
+										delivered = false;
+									}
+								}
+								catch (err)
+								{
+									delivered = false;
+								}
+								if(delivered)
+								{
+									zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":newAssignee},"conduitdata");
+									routeOutcome = "Routed to " + newAssignee + ".";
+								}
+								else
+								{
+									declined = declined + "," + newAssignee;
+									routeOutcome = newAssignee + " couldn't be messaged (not subscribed to Flux). ";
+									newAssignee = "";
+								}
+							}
+							if(newAssignee == "")
+							{
+								zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"},"conduitdata");
+								adminsDelivered = true;
+								try
+								{
+									dmMsg = Map();
+									dmMsg.put("text",cardText);
+									dmMsg.put("card",{"title":ticketId + " · Needs an owner","theme":"modern-inline"});
+									dmMsg.put("buttons",openButtons);
+									dmMsg.put("userids",escalateTo);
+									dmResp = zoho.cliq.postToBot(botName,dmMsg);
+									if(dmResp != null && dmResp.get("code") != null)
+									{
+										adminsDelivered = false;
+									}
+								}
+								catch (err)
+								{
+									adminsDelivered = false;
+								}
+								routeOutcome = routeOutcome + "No linked developer is available for this bug, so it went to " + escalateName + ".";
+							}
+							if(routeId != "")
+							{
+								zoho.cliq.updateRecord(routeDb,routeId,{"declined":declined,"pending":"","reminders":0,"changedat":nowMs},"conduitdata");
+							}
+							movedMsg = {"text":"⏳ " + label + " has been passed to another developer so it gets picked up sooner."};
+							sent = true;
+							try
+							{
+								notifyResp = zoho.cliq.postToChat(originChat,movedMsg,"conduitdata");
+								if(notifyResp != null && notifyResp.get("code") != null)
+								{
+									sent = false;
+								}
+							}
+							catch (err)
+							{
+								sent = false;
+							}
+							if(!sent)
+							{
+								try
+								{
+									movedMsg.put("userids",reporter);
+									zoho.cliq.postToBot(botName,movedMsg);
+								}
+								catch (err)
+								{
+									info "could not notify the reporter";
+								}
+							}
+						}
+					}
+				}
+			}
+			catch (err)
+			{
+				info "reminder skipped for " + ifnull(t.get("ticketid"),"?") + ": " + err;
+			}
+		}
+	}
+}
+return Map();

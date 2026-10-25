@@ -1,0 +1,326 @@
+// conduitduplicate  -  Button function (the Already reported? card)
+// The two buttons on the "Already reported?" card:
+//   dupjoin-<new record>-<existing record>   join the existing ticket, drop the new report
+//   dupnew-<new record>                      its a different bug: file and route it
+botName = "flux";
+dbName = "conduittickets";
+routeDb = "conduitroutes";
+nowMs = zoho.currenttime.toLong();
+keyParts = arguments.get("key").toList("-");
+op = keyParts.get(0);
+recordId = keyParts.get(1);
+me = user.get("email").toLowerCase();
+myName = user.get("first_name");
+
+ticketResp = zoho.cliq.getRecordById(dbName,recordId);
+if(ticketResp.get("status") == null || !ticketResp.get("status").equalsIgnoreCase("SUCCESS") || ticketResp.get("object") == null)
+{
+	return {"text":"Couldn't find that report any more."};
+}
+ticket = ticketResp.get("object");
+ticketId = ticket.get("ticketid");
+status = ticket.get("status");
+tTitle = ticket.get("title");
+tDetails = ifnull(ticket.get("details"),"");
+meta = ticket.get("meta").toList();
+tSeverity = meta.get(0);
+tService = meta.get(1);
+reporter = meta.get(3);
+if(me != reporter)
+{
+	return {"text":"Only the person who reported this can decide."};
+}
+if(status != "Draft")
+{
+	return {"text":"This report has already been handled."};
+}
+
+// ---- settings ----
+admins = "";
+services = Map();
+indexer = Map();
+try
+{
+	p = zoho.cliq.extension.getProperties("admins");
+	if(p != null && p.get("admins") != null)
+	{
+		admins = p.get("admins").toString().toLowerCase();
+	}
+	p = zoho.cliq.extension.getProperties("services");
+	if(p != null && p.get("services") != null)
+	{
+		services = p.get("services").toMap();
+	}
+	p = zoho.cliq.extension.getProperties("indexer");
+	if(p != null && p.get("indexer") != null)
+	{
+		indexer = p.get("indexer").toMap();
+	}
+}
+catch (err)
+{
+	info "some settings could not be read";
+}
+svc = services.get(tService);
+escalateTo = "";
+if(svc != null)
+{
+	escalateTo = ifnull(svc.get("teamlead"),"").toString().trim().toLowerCase();
+}
+escalateName = "the " + tService + " team lead (" + escalateTo + ")";
+if(escalateTo == "")
+{
+	escalateTo = admins;
+	escalateName = "the Conduit admins (" + admins + "), because " + tService + " has no team lead set";
+}
+
+// ================= Join the existing ticket =================
+if(op == "dupjoin")
+{
+	dupRec = keyParts.get(2);
+	dResp = zoho.cliq.getRecordById(dbName,dupRec);
+	if(dResp.get("status") == null || !dResp.get("status").equalsIgnoreCase("SUCCESS") || dResp.get("object") == null)
+	{
+		return {"text":"That ticket no longer exists. Use *It's a different bug* to file yours."};
+	}
+	dTicket = dResp.get("object");
+	dId = dTicket.get("ticketid");
+	dTitle = dTicket.get("title");
+	dStatus = ifnull(dTicket.get("status"),"").toString();
+	if(dStatus != "Open" && dStatus != "In progress" && dStatus != "Needs info" && dStatus != "Fixed")
+	{
+		return {"text":dId + " was closed in the meantime. Use *It's a different bug* to file yours."};
+	}
+	// add this reporter as a follower (meta field 7, separated by ;)
+	dMeta = dTicket.get("meta").toList();
+	if(dMeta.size() >= 6)
+	{
+		followers = "";
+		if(dMeta.size() > 6)
+		{
+			followers = dMeta.get(6);
+		}
+		if(!followers.toList(";").contains(me) && me != dMeta.get(3))
+		{
+			if(followers == "")
+			{
+				followers = me;
+			}
+			else
+			{
+				followers = followers + ";" + me;
+			}
+		}
+		metaStr = "";
+		n = 0;
+		for each part in dMeta
+		{
+			if(n < 6)
+			{
+				if(metaStr != "")
+				{
+					metaStr = metaStr + ",";
+				}
+				metaStr = metaStr + part;
+			}
+			n = n + 1;
+		}
+		metaStr = metaStr + "," + followers;
+		dDetails = ifnull(dTicket.get("details"),"").toString();
+		extra = tDetails;
+		if(extra.contains("\n\n*AI note:*"))
+		{
+			extra = extra.getPrefix("\n\n*AI note:*");
+		}
+		if(extra.length() > 200)
+		{
+			extra = extra.subString(0,200) + "…";
+		}
+		dDetails = dDetails + "\n\n*Also reported by " + me + ":* " + extra;
+		if(dDetails.length() > 990)
+		{
+			dDetails = dDetails.subString(0,990);
+		}
+		zoho.cliq.updateRecord(dbName,dupRec,{"meta":metaStr,"details":dDetails});
+	}
+	zoho.cliq.updateRecord(dbName,recordId,{"status":"Merged"});
+	if(routeDb != "")
+	{
+		rResp = zoho.cliq.getRecords(routeDb,{"criteria":"ticketrec==" + recordId});
+		if(rResp.get("status") != null && rResp.get("status").equalsIgnoreCase("SUCCESS") && rResp.get("list").size() > 0)
+		{
+			zoho.cliq.updateRecord(routeDb,rResp.get("list").get(0).get("id").toString(),{"pending":"merged:" + dupRec});
+		}
+	}
+	// let whoever has the ticket know it came up again
+	dAssignee = ifnull(dTicket.get("assignee"),"unassigned").toString();
+	notifyTo = dAssignee;
+	if(dAssignee == "unassigned")
+	{
+		notifyTo = escalateTo;
+		if(dMeta.size() > 4 && dMeta.get(4) != "")
+		{
+			notifyTo = dMeta.get(4).replaceAll(";",",");
+		}
+	}
+	try
+	{
+		zoho.cliq.postToBot(botName,{"text":"➕ *" + dId + "* · " + dTitle + "\n" + myName + " (" + me + ") reported the same bug:\n" + extra,"card":{"title":dId + " · Reported again","theme":"modern-inline"},"userids":notifyTo});
+	}
+	catch (err)
+	{
+		info "could not notify the owner";
+	}
+	dStatusText = dStatus;
+	if(dStatus == "Open")
+	{
+		dStatusText = "Waiting for a developer";
+	}
+	else if(dStatus == "Needs info")
+	{
+		dStatusText = "Waiting for details";
+	}
+	else if(dStatus == "Fixed")
+	{
+		dStatusText = "Fix waiting for confirmation";
+	}
+	rows = List();
+	rows.add({"Ticket":dId});
+	rows.add({"Title":dTitle});
+	rows.add({"Status":dStatusText});
+	return {"type":"message_edit","text":"*" + tTitle + "*\nAdded to the existing ticket. You'll get its updates here.","card":{"title":"Bug reported","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+}
+
+// ================= Its a different bug: file and route it =================
+if(op == "dupnew")
+{
+	// remember it for future duplicate checks
+	if(svc != null && indexer.get("url") != null && indexer.get("secret") != null)
+	{
+		try
+		{
+			flatDesc = tDetails;
+			if(flatDesc.contains("\n\n*AI note:*"))
+			{
+				flatDesc = flatDesc.getPrefix("\n\n*AI note:*");
+			}
+			flatDesc = flatDesc.replaceAll("\n"," ").replaceAll("\r"," ").replaceAll("\t"," ");
+			addBody = Map();
+			addBody.put("namespace",svc.get("namespace"));
+			addBody.put("record_id",recordId);
+			addBody.put("ticket_id",ticketId);
+			addBody.put("title",tTitle.replaceAll("\n"," "));
+			addBody.put("text",flatDesc);
+			addResp = invokeurl
+			[
+				url :indexer.get("url") + "/tickets/add"
+				type :POST
+				parameters:addBody.toString()
+				headers:{"X-Conduit-Secret":indexer.get("secret"),"Content-Type":"application/json"}
+			];
+		}
+		catch (err)
+		{
+			info "could not store the ticket for duplicate checks";
+		}
+	}
+	// the AI ranking was saved when the bug was filed
+	routeId = "";
+	candList = List();
+	declined = "";
+	rResp = zoho.cliq.getRecords(routeDb,{"criteria":"ticketrec==" + recordId});
+	if(rResp.get("status") != null && rResp.get("status").equalsIgnoreCase("SUCCESS") && rResp.get("list").size() > 0)
+	{
+		routeRec = rResp.get("list").get(0);
+		routeId = routeRec.get("id").toString();
+		declined = ifnull(routeRec.get("declined"),"").toString();
+		try
+		{
+			candList = routeRec.get("candidates").toString().toJSONList();
+		}
+		catch (err)
+		{
+			candList = List();
+		}
+	}
+	newAssignee = "";
+	for each cand in candList
+	{
+		candEmail = ifnull(cand.get("cliq"),"").toString().toLowerCase();
+		if(newAssignee == "" && candEmail != "" && !declined.toList(",").contains(candEmail))
+		{
+			newAssignee = candEmail;
+		}
+	}
+	cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+	openButtons = List();
+	openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	if(newAssignee != "")
+	{
+		delivered = true;
+		try
+		{
+			dmResp = zoho.cliq.postToBot(botName,{"text":cardText,"card":{"title":ticketId + " · New bug for you","theme":"modern-inline"},"buttons":openButtons,"userids":newAssignee});
+			if(dmResp != null && dmResp.get("code") != null)
+			{
+				delivered = false;
+			}
+		}
+		catch (err)
+		{
+			delivered = false;
+		}
+		if(delivered)
+		{
+			zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":newAssignee});
+		}
+		else
+		{
+			declined = declined + "," + newAssignee;
+			newAssignee = "";
+		}
+	}
+	if(newAssignee == "")
+	{
+		zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
+		// nobody owns it yet, so "Not mine" makes no sense on the team leads card
+		leadButtons = List();
+		for each b in openButtons
+		{
+			if(!b.get("key").startsWith("notmine-"))
+			{
+				leadButtons.add(b);
+			}
+		}
+		try
+		{
+			zoho.cliq.postToBot(botName,{"text":cardText,"card":{"title":ticketId + " · Needs an owner","theme":"modern-inline"},"buttons":leadButtons,"userids":escalateTo});
+		}
+		catch (err)
+		{
+			info "could not reach " + escalateName;
+		}
+	}
+	if(routeId != "")
+	{
+		zoho.cliq.updateRecord(routeDb,routeId,{"declined":declined,"pending":"","reminders":0,"changedat":nowMs});
+	}
+	rStatus = "With the " + tService + " team";
+	if(newAssignee != "")
+	{
+		rStatus = "Assigned to " + newAssignee;
+	}
+	rows = List();
+	rows.add({"Ticket":ticketId});
+	rows.add({"Project":tService});
+	rows.add({"Severity":tSeverity});
+	rows.add({"Status":rStatus});
+	shotButtons = List();
+	shotButtons.add({"label":"Add screenshots","type":"+","key":"attach-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	return {"type":"message_edit","text":"*" + tTitle + "*\nFiled as a new bug. You'll be notified here when a developer picks it up.","card":{"title":"Bug reported","theme":"modern-inline"},"slides":{{"type":"label","data":rows}},"buttons":shotButtons};
+}
+return {"text":"Unknown action."};

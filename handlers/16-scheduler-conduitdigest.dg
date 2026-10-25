@@ -1,0 +1,120 @@
+// Conduit daily digest  -  Scheduler Handler
+// Every weekday morning, each team lead gets a summary of their open tickets in Flux.
+// Schedulers run without a Cliq session: settings cant be read and database calls
+// need the conduitdata connection. Each tickets meta already names who it escalates
+// to (field 5: the team lead, or the admins when a project has no lead), so that is
+// who gets it in their digest.
+botName = "flux";
+dbName = "conduittickets";
+nowMs = zoho.currenttime.toLong();
+
+digest = Map();
+for each st in {"Open","In progress","Needs info","Fixed"}
+{
+	resp = zoho.cliq.getRecords(dbName,{"criteria":"status==" + st,"limit":100},"conduitdata");
+	if(resp.get("status") != null && resp.get("status").equalsIgnoreCase("SUCCESS"))
+	{
+		for each t in resp.get("list")
+		{
+			try
+			{
+				meta = t.get("meta").toList();
+				// tickets from before reminders were added dont name a lead; skip them
+				if(meta.size() >= 6)
+				{
+					severity = meta.get(0);
+					leads = meta.get(4).toList(";");
+					assignee = ifnull(t.get("assignee"),"unassigned").toString();
+					ageMins = 0;
+					try
+					{
+						createdMs = t.get("ticketid").toString().subString(4).toTime("yyMMddHHmmss").toLong();
+						ageMins = ((nowMs - createdMs) / 60000).toLong();
+					}
+					catch (err)
+					{
+						ageMins = 0;
+					}
+					for each leadRaw in leads
+					{
+						lead = leadRaw.trim().toLowerCase();
+						if(lead != "")
+						{
+							d = digest.get(lead);
+							if(d == null)
+							{
+								d = {"open":0,"blocker":0,"owner":0,"info":0,"fixed":0,"stale":0,"oldest":"","oldestAge":-1};
+							}
+							d.put("open",d.get("open").toLong() + 1);
+							if(severity == "Blocker")
+							{
+								d.put("blocker",d.get("blocker").toLong() + 1);
+							}
+							if(st == "Open" && assignee == "unassigned")
+							{
+								d.put("owner",d.get("owner").toLong() + 1);
+								if(ageMins > d.get("oldestAge").toLong())
+								{
+									d.put("oldestAge",ageMins);
+									d.put("oldest",t.get("ticketid") + " · " + t.get("title"));
+								}
+							}
+							if(st == "Needs info")
+							{
+								d.put("info",d.get("info").toLong() + 1);
+							}
+							if(st == "Fixed")
+							{
+								d.put("fixed",d.get("fixed").toLong() + 1);
+							}
+							// accepted by nobody for over a day
+							if(st == "Open" && ageMins > 1440)
+							{
+								d.put("stale",d.get("stale").toLong() + 1);
+							}
+							digest.put(lead,d);
+						}
+					}
+				}
+			}
+			catch (err)
+			{
+				info "skipped a ticket";
+			}
+		}
+	}
+}
+
+// ---- one card per lead; nothing open means no message ----
+for each lead in digest.keys()
+{
+	d = digest.get(lead);
+	if(d.get("open").toLong() > 0)
+	{
+		rows = List();
+		openText = d.get("open").toString();
+		if(d.get("blocker").toLong() > 0)
+		{
+			openText = openText + " (🔴 " + d.get("blocker") + " blocker)";
+		}
+		rows.add({"Open tickets":openText});
+		rows.add({"Need an owner":d.get("owner").toString()});
+		rows.add({"Waiting for the reporter":d.get("info").toString()});
+		rows.add({"Fixed, awaiting confirmation":d.get("fixed").toString()});
+		rows.add({"Not accepted for over a day":d.get("stale").toString()});
+		text = "Here's where your bugs stand this morning.";
+		if(d.get("oldest") != "")
+		{
+			text = text + "\n*Oldest without an owner:* " + d.get("oldest");
+		}
+		text = text + "\nOpen the *My tickets* widget for the full list.";
+		try
+		{
+			zoho.cliq.postToBot(botName,{"text":text,"card":{"title":"Conduit · Daily summary","theme":"modern-inline"},"slides":{{"type":"label","data":rows}},"userids":lead});
+		}
+		catch (err)
+		{
+			info "could not send the digest to " + lead;
+		}
+	}
+}

@@ -1,0 +1,1355 @@
+// conduitformsubmit  -  Form function (settings, developer links, ticket notes)
+// One handler for several forms, told apart by the form name:
+//   settings    -> indexer, reminders, admins
+//   linkdev     -> GitHub author -> Cliq user
+//   ticketnote  -> Wont fix, Forward, Need info, Answer on a ticket
+botName = "flux";
+dbName = "conduittickets";
+routeDb = "conduitroutes";
+nowMs = zoho.currenttime.toLong();
+formName = form.get("name");
+values = form.get("values");
+me = user.get("email").toLowerCase();
+myName = user.get("first_name");
+admins = "";
+try
+{
+	p = zoho.cliq.extension.getProperties("admins");
+	if(p != null && p.get("admins") != null)
+	{
+		admins = p.get("admins").toString();
+	}
+}
+catch (err)
+{
+	admins = "";
+}
+admins = admins.toLowerCase();
+isAdmin = admins.toList(",").contains(me);
+
+if(formName == "settings")
+{
+	if(!isAdmin)
+	{
+		return {"type":"form_error","text":"Only a Conduit admin can change settings."};
+	}
+	// start from the current admins, add the people picked, drop the one chosen for removal
+	adminList = List();
+	for each a in admins.toList(",")
+	{
+		if(a.trim() != "" && !adminList.contains(a.trim()))
+		{
+			adminList.add(a.trim());
+		}
+	}
+	picked = values.get("addadmins");
+	unreadable = "";
+	outsider = "";
+	if(picked != null && picked.toString() != "" && picked.toString() != "[]")
+	{
+		pickList = List();
+		if(picked.toString().startsWith("["))
+		{
+			pickList = picked.toString().toJSONList();
+		}
+		else
+		{
+			pickList.add(picked.toString());
+		}
+		for each pk in pickList
+		{
+			pkText = pk.toString().trim();
+			email = "";
+			if(pkText.startsWith("{"))
+			{
+				pm = pkText.toMap();
+				for each k in {"email","email_id","emailid","mail"}
+				{
+					if(email == "" && pm.get(k) != null)
+					{
+						email = pm.get(k).toString();
+					}
+				}
+			}
+			else if(pkText.contains("@"))
+			{
+				email = pkText;
+			}
+			email = email.trim().toLowerCase();
+			if(email.contains("@"))
+			{
+				if(!adminList.contains(email))
+				{
+					// only members of this organization: ask Cliq for active users matching the email
+					adminReached = false;
+					memberProblem = "";
+					memberEmail = email;
+					memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(memberEmail);
+					memberResp = invokeurl
+					[
+						url :memberUrl
+						type :GET
+						connection:"conduitcliq"
+						detailed:true
+					];
+					memberCode = memberResp.get("responseCode").toString();
+					if(memberCode == "200")
+					{
+						memberList = List();
+						try
+						{
+							memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
+						}
+						catch (err)
+						{
+							memberList = List();
+						}
+						for each memberItem in memberList
+						{
+							memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
+							if(memberFound == memberEmail)
+							{
+								adminReached = true;
+							}
+						}
+					}
+					else
+					{
+						memberProblem = "Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection.";
+					}
+					if(memberProblem != "")
+					{
+						return {"type":"form_error","text":memberProblem};
+					}
+					if(adminReached)
+					{
+						// a short welcome from Flux
+						try
+						{
+							zoho.cliq.postToBot(botName,{"text":myName + " made you a Conduit administrator. Run /repo to manage repositories and settings.","userids":email});
+						}
+						catch (err)
+						{
+							info "could not send the welcome message";
+						}
+					}
+					if(adminReached)
+					{
+						adminList.add(email);
+					}
+					else
+					{
+						outsider = email;
+					}
+				}
+			}
+			else
+			{
+				unreadable = pkText;
+			}
+		}
+	}
+	if(unreadable != "")
+	{
+		return {"type":"form_error","text":"Couldn't read the email of a selected person (" + unreadable.left(80) + ").","inputs":{"addadmins":"Choose people again"}};
+	}
+	if(outsider != "")
+	{
+		return {"type":"form_error","text":outsider + " isn't a member of this organization, so they can't be an administrator.","inputs":{"addadmins":"Only members of this organization"}};
+	}
+	removeRaw = ifnull(values.get("removeadmin"),"").toString();
+	removeEmail = removeRaw;
+	if(removeRaw.startsWith("{"))
+	{
+		removeEmail = ifnull(removeRaw.toMap().get("value"),"").toString();
+	}
+	removeEmail = removeEmail.trim().toLowerCase();
+	if(removeEmail != "" && removeEmail != me)
+	{
+		adminList.removeElement(removeEmail);
+	}
+	if(!adminList.contains(me))
+	{
+		adminList.add(me);
+	}
+	newAdmins = "";
+	for each a in adminList
+	{
+		if(newAdmins == "")
+		{
+			newAdmins = a;
+		}
+		else
+		{
+			newAdmins = newAdmins + "," + a;
+		}
+	}
+	indexerUrl = ifnull(values.get("indexerurl"),"").toString().trim();
+	if(indexerUrl.endsWith("/"))
+	{
+		indexerUrl = indexerUrl.subString(0,indexerUrl.length() - 1);
+	}
+	if(indexerUrl != "" && !indexerUrl.startsWith("https://"))
+	{
+		return {"type":"form_error","text":"The indexer URL must start with https://","inputs":{"indexerurl":"Enter a valid https:// URL"}};
+	}
+	indexerSecret = ifnull(values.get("indexersecret"),"").toString().trim();
+	remindText = ifnull(values.get("remindhours"),"").toString().trim();
+	remindHours = 4;
+	if(remindText != "")
+	{
+		try
+		{
+			remindHours = remindText.toDecimal();
+		}
+		catch (err)
+		{
+			return {"type":"form_error","text":"Reminder interval must be a number.","inputs":{"remindhours":"Enter a number of hours"}};
+		}
+	}
+	indexer = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("indexer");
+		if(p != null && p.get("indexer") != null)
+		{
+			indexer = p.get("indexer").toMap();
+		}
+	}
+	catch (err)
+	{
+		indexer = Map();
+	}
+	if(indexerUrl != "")
+	{
+		indexer.put("url",indexerUrl);
+	}
+	if(indexerSecret != "")
+	{
+		indexer.put("secret",indexerSecret);
+	}
+	dataMap = Map();
+	dataMap.put("admins",newAdmins);
+	routing = Map();
+	routing.put("remindhours",remindHours);
+
+	dataMap.put("routing",routing.toString());
+	if(indexer.size() > 0)
+	{
+		dataMap.put("indexer",indexer.toString());
+	}
+	zoho.cliq.extension.setProperties(dataMap);
+
+	// ---- reply as a clean summary card ----
+	remindMins = (remindHours * 60).round(0).toLong();
+	remindLabel = remindHours + " hours";
+	if(remindMins < 60)
+	{
+		remindLabel = remindMins + " minutes";
+	}
+	else if(remindMins % 60 == 0)
+	{
+		remindLabel = (remindMins / 60) + " hours";
+	}
+	indexerState = "Not configured";
+	aiState = "—";
+	if(indexer.get("url") != null && indexer.get("secret") != null)
+	{
+		indexerState = "Not reachable";
+		try
+		{
+			healthResp = invokeurl
+			[
+				url :indexer.get("url") + "/"
+				type :GET
+				detailed:true
+			];
+			if(healthResp.get("responseCode") == 200)
+			{
+				health = healthResp.get("responseText").toString().toMap();
+				if(health.get("ok") == true)
+				{
+					indexerState = "Connected";
+					aiState = ifnull(health.get("ai"),"—").toString().replaceAll("openai/","");
+				}
+				else
+				{
+					indexerState = "Misconfigured";
+				}
+			}
+		}
+		catch (err)
+		{
+			indexerState = "Not reachable";
+		}
+	}
+	rows = List();
+	rows.add({"Indexer":indexerState});
+	rows.add({"AI model":aiState});
+	rows.add({"Reminders":"After " + remindLabel});
+	rows.add({"Administrators":newAdmins.replaceAll(",",", ")});
+	return {"text":"Configuration updated.","card":{"title":"Settings saved","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+}
+else if(formName == "linkdev")
+{
+	if(!isAdmin)
+	{
+		return {"type":"form_error","text":"Only a Conduit admin can link developers."};
+	}
+	// a GitHub username (kept as typed), or the email they commit with (lowercased)
+	github = values.get("github").toString().trim();
+	if(github.startsWith("@"))
+	{
+		github = github.subString(1);
+	}
+	if(github.contains("@"))
+	{
+		github = github.toLowerCase();
+	}
+	// the Cliq user is picked from the organization, so only members can be linked
+	personRaw = ifnull(values.get("email"),"").toString().trim();
+	personText = personRaw;
+	if(personText.startsWith("["))
+	{
+		personList = personText.toJSONList();
+		personText = "";
+		if(personList.size() > 0)
+		{
+			personText = personList.get(0).toString().trim();
+		}
+	}
+	email = "";
+	if(personText.startsWith("{"))
+	{
+		personMap = personText.toMap();
+		for each emailKey in {"email","email_id","emailid","mail"}
+		{
+			if(email == "" && personMap.get(emailKey) != null)
+			{
+				email = personMap.get(emailKey).toString();
+			}
+		}
+	}
+	else if(personText.contains("@"))
+	{
+		email = personText;
+	}
+	email = email.trim().toLowerCase();
+	if(!email.contains("@"))
+	{
+		return {"type":"form_error","text":"Couldn't read the email of the selected person (" + personRaw + ").","inputs":{"email":"Choose the person again"}};
+	}
+	people = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("people");
+		if(p != null && p.get("people") != null)
+		{
+			people = p.get("people").toMap();
+		}
+	}
+	catch (err)
+	{
+		people = Map();
+	}
+	// one entry per GitHub name, whatever its case
+	githubLower = github.toLowerCase();
+	existingKey = "";
+	for each gk in people.keys()
+	{
+		if(gk.toLowerCase() == githubLower)
+		{
+			existingKey = gk;
+		}
+	}
+	if(existingKey != "")
+	{
+		people.remove(existingKey);
+	}
+	// only members of this organization: ask Cliq for active users matching the email
+	devReached = false;
+	memberProblem = "";
+	memberEmail = email;
+	memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(memberEmail);
+	memberResp = invokeurl
+	[
+		url :memberUrl
+		type :GET
+		connection:"conduitcliq"
+		detailed:true
+	];
+	memberCode = memberResp.get("responseCode").toString();
+	if(memberCode == "200")
+	{
+		memberList = List();
+		try
+		{
+			memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
+		}
+		catch (err)
+		{
+			memberList = List();
+		}
+		for each memberItem in memberList
+		{
+			memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
+			if(memberFound == memberEmail)
+			{
+				devReached = true;
+			}
+		}
+	}
+	else
+	{
+		memberProblem = "Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection.";
+	}
+	if(memberProblem != "")
+	{
+		return {"type":"form_error","text":memberProblem};
+	}
+	if(devReached)
+	{
+		// a short welcome from Flux
+		try
+		{
+			zoho.cliq.postToBot(botName,{"text":myName + " linked the GitHub account *" + github + "* to you. Bugs in code by this account will now be routed to you.","userids":email});
+		}
+		catch (err)
+		{
+			info "could not send the welcome message";
+		}
+	}
+	if(!devReached)
+	{
+		return {"type":"form_error","text":email + " isn't a member of this organization.","inputs":{"email":"Only members of this organization"}};
+	}
+	people.put(github,email);
+	zoho.cliq.extension.setProperties({"people":people.toString()});
+	rows = List();
+	rows.add({"GitHub user":github});
+	rows.add({"Cliq user":email});
+	rows.add({"Linked developers":people.size().toString()});
+	return {"text":"Bugs in this developers code will now be routed to them.","card":{"title":"Developer linked","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+}
+else if(formName == "teamleads")
+{
+	if(!isAdmin)
+	{
+		return {"type":"form_error","text":"Only a Conduit admin can change team leads."};
+	}
+	services = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("services");
+		if(p != null && p.get("services") != null)
+		{
+			services = p.get("services").toMap();
+		}
+	}
+	catch (err)
+	{
+		services = Map();
+	}
+	leadOrder = ifnull(values.get("leadorder"),"").toString();
+	leadNames = leadOrder.toList(",");
+	leadIndex = 0;
+	badField = "";
+	badText = "";
+	changedCount = 0;
+	rows = List();
+	for each leadProject in leadNames
+	{
+		leadIndex = leadIndex + 1;
+		fieldName = "lead" + leadIndex.toString();
+		newLead = ifnull(values.get(fieldName),"").toString().trim().toLowerCase();
+		if(!newLead.contains("@"))
+		{
+			if(badField == "")
+			{
+				badField = fieldName;
+				badText = "Enter the team lead Cliq email for " + leadProject + ".";
+			}
+		}
+		else if(services.containsKey(leadProject))
+		{
+			leadSvc = services.get(leadProject);
+			oldLead = ifnull(leadSvc.get("teamlead"),"").toString().toLowerCase();
+			if(newLead != oldLead)
+			{
+				// only members of this organization: ask Cliq for active users matching the email
+				reached = false;
+				memberProblem = "";
+				memberEmail = newLead;
+				memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(memberEmail);
+				memberResp = invokeurl
+				[
+					url :memberUrl
+					type :GET
+					connection:"conduitcliq"
+					detailed:true
+				];
+				memberCode = memberResp.get("responseCode").toString();
+				if(memberCode == "200")
+				{
+					memberList = List();
+					try
+					{
+						memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
+					}
+					catch (err)
+					{
+						memberList = List();
+					}
+					for each memberItem in memberList
+					{
+						memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
+						if(memberFound == memberEmail)
+						{
+							reached = true;
+						}
+					}
+				}
+				else
+				{
+					memberProblem = "Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection.";
+				}
+				if(memberProblem != "")
+				{
+					return {"type":"form_error","text":memberProblem};
+				}
+				if(reached)
+				{
+					// a short welcome from Flux
+					try
+					{
+						zoho.cliq.postToBot(botName,{"text":"You are now the team lead for *" + leadProject + "* in Conduit. Bugs nobody owns yet will come to you.","userids":newLead});
+					}
+					catch (err)
+					{
+						info "could not send the welcome message";
+					}
+				}
+				if(!reached)
+				{
+					if(badField == "")
+					{
+						badField = fieldName;
+						badText = newLead + " isn't a member of this organization.";
+					}
+				}
+				else
+				{
+					leadSvc.put("teamlead",newLead);
+					services.put(leadProject,leadSvc);
+					changedCount = changedCount + 1;
+					leadRow = Map();
+					leadRow.put(leadProject,newLead + " (changed)");
+					rows.add(leadRow);
+				}
+			}
+			else
+			{
+				leadRow = Map();
+				leadRow.put(leadProject,newLead);
+				rows.add(leadRow);
+			}
+		}
+	}
+	if(badField != "")
+	{
+		badInputs = Map();
+		badInputs.put(badField,badText);
+		return {"type":"form_error","text":badText,"inputs":badInputs};
+	}
+	if(changedCount > 0)
+	{
+		zoho.cliq.extension.setProperties({"services":services.toString()});
+	}
+	return {"text":"Bugs nobody owns yet go to these team leads.","card":{"title":"Team leads saved","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+}
+else if(formName == "unlinkdev")
+{
+	if(!isAdmin)
+	{
+		return {"type":"form_error","text":"Only a Conduit admin can unlink developers."};
+	}
+	github = values.get("github").get("value").toString();
+	people = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("people");
+		if(p != null && p.get("people") != null)
+		{
+			people = p.get("people").toMap();
+		}
+	}
+	catch (err)
+	{
+		people = Map();
+	}
+	oldEmail = ifnull(people.get(github),"").toString();
+	people.remove(github);
+	zoho.cliq.extension.setProperties({"people":people.toString()});
+	rows = List();
+	rows.add({"GitHub user":github});
+	rows.add({"Cliq user":oldEmail});
+	rows.add({"Linked developers":people.size().toString()});
+	return {"text":"New bugs will skip this developer. Tickets they already have stay with them.","card":{"title":"Developer unlinked","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+}
+else if(formName == "ticketnote")
+{
+	ticketKey = values.get("ticket").toString().toList("-");
+	// the card that opened this form (chat id | message id), so it can be updated
+	msgChat = "";
+	msgId = "";
+	msgRef = ifnull(values.get("msgref"),"").toString();
+	if(msgRef.contains("|"))
+	{
+		msgChat = msgRef.getPrefix("|");
+		msgId = msgRef.getSuffix("|");
+	}
+	op = ticketKey.get(0);
+	recordId = ticketKey.get(1);
+	note = ifnull(values.get("note"),"").toString().trim();
+	ticketResp = zoho.cliq.getRecordById(dbName,recordId);
+	if(ticketResp.get("status") == null || !ticketResp.get("status").equalsIgnoreCase("SUCCESS") || ticketResp.get("object") == null)
+	{
+		return {"text":"Couldn't find that ticket any more."};
+	}
+	ticket = ticketResp.get("object");
+	ticketId = ticket.get("ticketid");
+	status = ticket.get("status");
+	assignee = ifnull(ticket.get("assignee"),"unassigned");
+	tTitle = ticket.get("title");
+	tDetails = ifnull(ticket.get("details"),"");
+	// meta = severity,service,origin chat id,reporter email
+	meta = ticket.get("meta").toList();
+	tSeverity = meta.get(0);
+	tService = meta.get(1);
+	originChat = meta.get(2);
+	reporter = meta.get(3);
+	// people who reported the same bug and joined this ticket (meta field 7)
+	followers = "";
+	if(meta.size() > 6)
+	{
+		followers = meta.get(6).replaceAll(";",",");
+	}
+	label = ticketId + " (" + tTitle + ")";
+	cardInfo = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+	routeId = "";
+	candList = List();
+	declined = "";
+	pending = "";
+	questions = "";
+	reminders = 0;
+	routeResp = zoho.cliq.getRecords(routeDb,{"criteria":"ticketrec==" + recordId});
+	if(routeResp.get("status") != null && routeResp.get("status").equalsIgnoreCase("SUCCESS") && routeResp.get("list").size() > 0)
+	{
+		routeRec = routeResp.get("list").get(0);
+		routeId = routeRec.get("id").toString();
+		declined = ifnull(routeRec.get("declined"),"").toString();
+		pending = ifnull(routeRec.get("pending"),"").toString();
+		questions = ifnull(routeRec.get("questions"),"").toString();
+		reminders = ifnull(routeRec.get("reminders"),0).toLong();
+		try
+		{
+			candList = routeRec.get("candidates").toString().toJSONList();
+		}
+		catch (err)
+		{
+			candList = List();
+		}
+	}
+	services = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("services");
+		if(p != null && p.get("services") != null)
+		{
+			services = p.get("services").toMap();
+		}
+	}
+	catch (err)
+	{
+		services = Map();
+	}
+	svcKey = tService;
+	escalateTo = "";
+	leadSvc = services.get(svcKey);
+	if(leadSvc != null)
+	{
+		escalateTo = ifnull(leadSvc.get("teamlead"),"").toString().trim().toLowerCase();
+	}
+	escalateName = "the " + svcKey + " team lead (" + escalateTo + ")";
+	if(escalateTo == "")
+	{
+		escalateTo = admins;
+		escalateName = "the Conduit admins (" + admins + "), because " + svcKey + " has no team lead set";
+	}
+	if(status == "Closed" || status == "Won't fix")
+	{
+		return {"type":"form_error","text":label + " is already " + status.toLowerCase() + "."};
+	}
+
+	if(op == "wontfix")
+	{
+		zoho.cliq.updateRecord(dbName,recordId,{"status":"Won't fix"});
+		outcome = "🚫 " + label + " closed as won't fix by " + myName + ".\n*Reason:* " + note;
+		if(followers != "")
+		{
+			try
+			{
+				zoho.cliq.postToBot(botName,{"text":"🚫 " + label + ", which you also reported, was closed as won't fix by " + myName + ".\n*Reason:* " + note,"userids":followers});
+			}
+			catch (err)
+			{
+				info "could not notify followers";
+			}
+		}
+		// closed tickets no longer count as duplicates
+		try
+		{
+			p = zoho.cliq.extension.getProperties("indexer");
+			closeSvc = services.get(tService);
+			if(p != null && p.get("indexer") != null && closeSvc != null)
+			{
+				idx = p.get("indexer").toMap();
+				removeBody = Map();
+				removeBody.put("namespace",closeSvc.get("namespace"));
+				removeBody.put("record_id",recordId);
+				removeResp = invokeurl
+				[
+					url :idx.get("url") + "/tickets/remove"
+					type :POST
+					parameters:removeBody.toString()
+					headers:{"X-Conduit-Secret":idx.get("secret"),"Content-Type":"application/json"}
+				];
+			}
+		}
+		catch (err)
+		{
+			info "could not remove the ticket from duplicate checks";
+		}
+		if(chat.get("id") != originChat)
+		{
+			outcomeMsg = {"text":outcome};
+			sent = true;
+			try
+			{
+				notifyResp = zoho.cliq.postToChat(originChat,outcomeMsg);
+				if(notifyResp != null && notifyResp.get("code") != null)
+				{
+					sent = false;
+				}
+			}
+			catch (err)
+			{
+				sent = false;
+			}
+			if(!sent)
+			{
+				try
+				{
+					outcomeMsg.put("userids",reporter);
+					zoho.cliq.postToBot(botName,outcomeMsg);
+				}
+				catch (err)
+				{
+					info "could not notify the reporter";
+				}
+			}
+		}
+		editMsg = {"text":cardInfo + "\n\n🚫 *Closed as won't fix by you.*\n*Reason:* " + note,"card":{"title":ticketId + " · Won't fix","theme":"modern-inline"}};
+		// update the card that opened this form: keep the bug details, drop the buttons
+		if(msgChat != "" && msgId != "")
+		{
+			editOk = false;
+			try
+			{
+				editResp = zoho.cliq.editMessage(msgChat,msgId,editMsg,"conduitmsg");
+				if(editResp != null && editResp.get("status") == "success")
+				{
+					editOk = true;
+				}
+			}
+			catch (err)
+			{
+				editOk = false;
+			}
+			if(!editOk)
+			{
+				try
+				{
+					zoho.cliq.editMessage(msgChat,msgId,{"text":editMsg.get("text")},"conduitmsg");
+				}
+				catch (err)
+				{
+					info "could not update the card";
+				}
+			}
+		}
+		return {"text":outcome};
+	}
+	else if(op == "forward")
+	{
+		fwdRaw = ifnull(values.get("email"),"").toString().trim();
+		fwdText = fwdRaw;
+		if(fwdText.startsWith("["))
+		{
+			fwdList = fwdText.toJSONList();
+			fwdText = "";
+			if(fwdList.size() > 0)
+			{
+				fwdText = fwdList.get(0).toString().trim();
+			}
+		}
+		newAssignee = "";
+		if(fwdText.startsWith("{"))
+		{
+			fwdMap = fwdText.toMap();
+			for each fwdKey in {"email","email_id","emailid","mail"}
+			{
+				if(newAssignee == "" && fwdMap.get(fwdKey) != null)
+				{
+					newAssignee = fwdMap.get(fwdKey).toString();
+				}
+			}
+		}
+		else if(fwdText.contains("@"))
+		{
+			newAssignee = fwdText;
+		}
+		newAssignee = newAssignee.trim().toLowerCase();
+
+		if(!newAssignee.contains("@"))
+		{
+			return {"type":"form_error","text":"Couldn't read the email of the selected person (" + fwdRaw + ").","inputs":{"email":"Choose the person again"}};
+		}
+		// only members of this organization
+		fwdMember = false;
+		memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(newAssignee);
+		memberResp = invokeurl
+		[
+			url :memberUrl
+			type :GET
+			connection:"conduitcliq"
+			detailed:true
+		];
+		memberCode = memberResp.get("responseCode").toString();
+		if(memberCode != "200")
+		{
+			return {"type":"form_error","text":"Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection."};
+		}
+		memberList = List();
+		try
+		{
+			memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
+		}
+		catch (err)
+		{
+			memberList = List();
+		}
+		for each memberItem in memberList
+		{
+			memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
+			if(memberFound == newAssignee)
+			{
+				fwdMember = true;
+			}
+		}
+		if(!fwdMember)
+		{
+			return {"type":"form_error","text":newAssignee + " isn't a member of this organization.","inputs":{"email":"Only members of this organization"}};
+		}
+		cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+		openButtons = List();
+		openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		cardText = cardText + "\n*Forwarded by:* " + myName;
+		if(note != "")
+		{
+			cardText = cardText + "\n*Comment:* " + note;
+		}
+		delivered = true;
+		try
+		{
+			dmMsg = Map();
+			dmMsg.put("text",cardText);
+			dmMsg.put("card",{"title":ticketId + " · Forwarded to you","theme":"modern-inline"});
+			dmMsg.put("buttons",openButtons);
+			dmMsg.put("userids",newAssignee);
+			dmResp = zoho.cliq.postToBot(botName,dmMsg);
+			if(dmResp != null && dmResp.get("code") != null)
+			{
+				delivered = false;
+			}
+		}
+		catch (err)
+		{
+			delivered = false;
+		}
+		if(!delivered)
+		{
+			return {"type":"form_error","text":newAssignee + " isn't a member of this organization, or Flux can't reach them.","inputs":{"email":"Not reachable through Flux"}};
+		}
+		zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":newAssignee});
+		if(routeId != "")
+		{
+			zoho.cliq.updateRecord(routeDb,routeId,{"pending":"","reminders":0,"changedat":nowMs});
+		}
+		outcome = "↪️ " + label + " forwarded to " + newAssignee + " by " + myName + ".";
+		if(note != "")
+		{
+			outcome = outcome + "\n*Comment:* " + note;
+		}
+		if(chat.get("id") != originChat)
+		{
+			outcomeMsg = {"text":outcome};
+			sent = true;
+			try
+			{
+				notifyResp = zoho.cliq.postToChat(originChat,outcomeMsg);
+				if(notifyResp != null && notifyResp.get("code") != null)
+				{
+					sent = false;
+				}
+			}
+			catch (err)
+			{
+				sent = false;
+			}
+			if(!sent)
+			{
+				try
+				{
+					outcomeMsg.put("userids",reporter);
+					zoho.cliq.postToBot(botName,outcomeMsg);
+				}
+				catch (err)
+				{
+					info "could not notify the reporter";
+				}
+			}
+		}
+		editMsg = {"text":cardInfo + "\n\n↪️ *Forwarded to " + newAssignee + ".*","card":{"title":ticketId + " · Forwarded","theme":"modern-inline"}};
+		// update the card that opened this form: keep the bug details, drop the buttons
+		if(msgChat != "" && msgId != "")
+		{
+			editOk = false;
+			try
+			{
+				editResp = zoho.cliq.editMessage(msgChat,msgId,editMsg,"conduitmsg");
+				if(editResp != null && editResp.get("status") == "success")
+				{
+					editOk = true;
+				}
+			}
+			catch (err)
+			{
+				editOk = false;
+			}
+			if(!editOk)
+			{
+				try
+				{
+					zoho.cliq.editMessage(msgChat,msgId,{"text":editMsg.get("text")},"conduitmsg");
+				}
+				catch (err)
+				{
+					info "could not update the card";
+				}
+			}
+		}
+		return {"text":outcome};
+	}
+	else if(op == "needinfo")
+	{
+		shortQ = note;
+		if(shortQ.length() > 240)
+		{
+			shortQ = shortQ.subString(0,240);
+		}
+		zoho.cliq.updateRecord(dbName,recordId,{"status":"Needs info"});
+		if(routeId != "")
+		{
+			zoho.cliq.updateRecord(routeDb,routeId,{"pending":"assignee:" + status,"questions":shortQ,"reminders":0,"changedat":nowMs});
+		}
+		answerButtons = List();
+		answerButtons.add({"label":"Answer","type":"+","key":"answer-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		askMsg = {"text":"❓ " + myName + " has a question about " + label + ":\n" + note,"buttons":answerButtons};
+		sent = true;
+		try
+		{
+			notifyResp = zoho.cliq.postToChat(originChat,askMsg);
+			if(notifyResp != null && notifyResp.get("code") != null)
+			{
+				sent = false;
+			}
+		}
+		catch (err)
+		{
+			sent = false;
+		}
+		if(!sent)
+		{
+			try
+			{
+				askMsg.put("userids",reporter);
+				zoho.cliq.postToBot(botName,askMsg);
+			}
+			catch (err)
+			{
+				info "could not notify the reporter";
+			}
+		}
+		editMsg = {"text":cardInfo + "\n\n❓ *Question sent to the reporter:* " + note + "\nYou'll get their answer here.","card":{"title":ticketId + " · Waiting for reporter","theme":"modern-inline"}};
+		// update the card that opened this form: keep the bug details, drop the buttons
+		if(msgChat != "" && msgId != "")
+		{
+			editOk = false;
+			try
+			{
+				editResp = zoho.cliq.editMessage(msgChat,msgId,editMsg,"conduitmsg");
+				if(editResp != null && editResp.get("status") == "success")
+				{
+					editOk = true;
+				}
+			}
+			catch (err)
+			{
+				editOk = false;
+			}
+			if(!editOk)
+			{
+				try
+				{
+					zoho.cliq.editMessage(msgChat,msgId,{"text":editMsg.get("text")},"conduitmsg");
+				}
+				catch (err)
+				{
+					info "could not update the card";
+				}
+			}
+		}
+		return {"text":"Question sent to " + reporter + ". You'll get their answer here."};
+	}
+	else if(op == "answer")
+	{
+		if(me != reporter)
+		{
+			return {"type":"form_error","text":"Only the reporter can answer."};
+		}
+		qs = questions.toList(" | ");
+		answers = "";
+		n = 0;
+		for each q in qs
+		{
+			n = n + 1;
+			a = ifnull(values.get("a" + n),"").toString().trim();
+			if(a != "")
+			{
+				answers = answers + "Q: " + q + "\nA: " + a + "\n";
+			}
+		}
+		if(n == 0)
+		{
+			answers = ifnull(values.get("a1"),"").toString().trim();
+		}
+		if(answers == "")
+		{
+			return {"type":"form_error","text":"Please answer at least one question."};
+		}
+		tDetails = tDetails + "\n\n*Reporter added:*\n" + answers;
+		if(tDetails.length() > 990)
+		{
+			tDetails = tDetails.subString(0,990);
+		}
+		zoho.cliq.updateRecord(dbName,recordId,{"details":tDetails});
+
+		if(pending == "triage")
+		{
+			// route again with the extra detail, so the search and AI see it
+			people = Map();
+			try
+			{
+				p = zoho.cliq.extension.getProperties("people");
+				if(p != null && p.get("people") != null)
+				{
+					people = p.get("people").toMap();
+				}
+			}
+			catch (err)
+			{
+				people = Map();
+			}
+			indexer = Map();
+			try
+			{
+				p = zoho.cliq.extension.getProperties("indexer");
+				if(p != null && p.get("indexer") != null)
+				{
+					indexer = p.get("indexer").toMap();
+				}
+			}
+			catch (err)
+			{
+				indexer = Map();
+			}
+			svc = services.get(tService);
+			if(svc != null && indexer.get("url") != null)
+			{
+				try
+				{
+					routeBody = Map();
+					routeBody.put("repo",svc.get("owner") + "/" + svc.get("repo"));
+					routeBody.put("namespace",svc.get("namespace"));
+					routeBody.put("token",svc.get("token"));
+					routeBody.put("title",tTitle);
+					// one line only: the indexer rejects text with raw line breaks
+					routeBody.put("description",tDetails.replaceAll("\n"," ").replaceAll("\r"," ").replaceAll("\t"," "));
+					routeBody.put("severity",tSeverity);
+					routeBody.put("people",people);
+					routeBody.put("ask_questions","false");
+					routeResp = invokeurl
+					[
+						url :indexer.get("url") + "/route"
+						type :POST
+						parameters:routeBody.toString()
+						headers:{"X-Conduit-Secret":indexer.get("secret"),"Content-Type":"application/json"}
+						detailed:true
+					];
+					if(routeResp.get("responseCode") == 200)
+					{
+						reply = routeResp.get("responseText").toString().toMap();
+						compact = List();
+						for each c in ifnull(reply.get("candidates"),List())
+						{
+							compact.add({"cliq":ifnull(c.get("cliq"),""),"name":ifnull(c.get("name"),""),"key":ifnull(c.get("key"),"")});
+						}
+						if(compact.size() > 0)
+						{
+							candList = compact;
+							zoho.cliq.updateRecord(routeDb,routeId,{"candidates":compact.toString()});
+						}
+					}
+				}
+				catch (err)
+				{
+					info "re-route failed; using the first ranking";
+				}
+			}
+			newAssignee = "";
+			for each cand in candList
+			{
+				candEmail = ifnull(cand.get("cliq"),"").toString().toLowerCase();
+				if(newAssignee == "" && candEmail != "" && !declined.toList(",").contains(candEmail))
+				{
+					newAssignee = candEmail;
+				}
+			}
+			cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+			openButtons = List();
+			openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			routeOutcome = "";
+			if(newAssignee != "")
+			{
+				delivered = true;
+				try
+				{
+					dmMsg = Map();
+					dmMsg.put("text",cardText);
+					dmMsg.put("card",{"title":ticketId + " · New bug for you","theme":"modern-inline"});
+					dmMsg.put("buttons",openButtons);
+					dmMsg.put("userids",newAssignee);
+					dmResp = zoho.cliq.postToBot(botName,dmMsg);
+					if(dmResp != null && dmResp.get("code") != null)
+					{
+						delivered = false;
+					}
+				}
+				catch (err)
+				{
+					delivered = false;
+				}
+				if(delivered)
+				{
+					zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":newAssignee});
+					routeOutcome = "Routed to " + newAssignee + ".";
+				}
+				else
+				{
+					declined = declined + "," + newAssignee;
+					routeOutcome = newAssignee + " couldn't be messaged (not subscribed to Flux). ";
+					newAssignee = "";
+				}
+			}
+			if(newAssignee == "")
+			{
+				zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
+				leadButtons = List();
+				for each b in openButtons
+				{
+					if(!b.get("key").startsWith("notmine-"))
+					{
+						leadButtons.add(b);
+					}
+				}
+				adminsDelivered = true;
+				try
+				{
+					dmMsg = Map();
+					dmMsg.put("text",cardText);
+					dmMsg.put("card",{"title":ticketId + " · Needs an owner","theme":"modern-inline"});
+					dmMsg.put("buttons",leadButtons);
+					dmMsg.put("userids",escalateTo);
+					dmResp = zoho.cliq.postToBot(botName,dmMsg);
+					if(dmResp != null && dmResp.get("code") != null)
+					{
+						adminsDelivered = false;
+					}
+				}
+				catch (err)
+				{
+					adminsDelivered = false;
+				}
+				routeOutcome = routeOutcome + "No linked developer is available for this bug, so it went to " + escalateName + ".";
+			}
+			if(routeId != "")
+			{
+				zoho.cliq.updateRecord(routeDb,routeId,{"declined":declined,"pending":"","reminders":0,"changedat":nowMs});
+			}
+			rStatus = "With the " + tService + " team";
+			if(newAssignee != "")
+			{
+				rStatus = "Assigned to " + newAssignee;
+			}
+			rRows = List();
+			rRows.add({"Ticket":ticketId});
+			rRows.add({"Project":tService});
+			rRows.add({"Severity":tSeverity});
+			rRows.add({"Status":rStatus});
+			shotButtons = List();
+			shotButtons.add({"label":"Add screenshots","type":"+","key":"attach-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			editMsg = {"text":"*" + tTitle + "*\nThanks for the details. You'll be notified here when a developer picks it up.","card":{"title":"Bug reported","theme":"modern-inline"},"slides":{{"type":"label","data":rRows}},"buttons":shotButtons};
+			// update the card that opened this form: keep the bug details, drop the buttons
+			if(msgChat != "" && msgId != "")
+			{
+				editOk = false;
+				try
+				{
+					editResp = zoho.cliq.editMessage(msgChat,msgId,editMsg,"conduitmsg");
+					if(editResp != null && editResp.get("status") == "success")
+					{
+						editOk = true;
+					}
+				}
+				catch (err)
+				{
+					editOk = false;
+				}
+				if(!editOk)
+				{
+					try
+					{
+						zoho.cliq.editMessage(msgChat,msgId,{"text":editMsg.get("text")},"conduitmsg");
+					}
+					catch (err)
+					{
+						info "could not update the card";
+					}
+				}
+			}
+			return {"text":"Thanks! " + ticketId + " has been sent to the team. You'll be notified here when a developer picks it up."};
+		}
+
+		// a developer asked: give the answer back to them
+		previous = "Open";
+		if(pending.startsWith("assignee:"))
+		{
+			previous = pending.subString(9);
+		}
+		zoho.cliq.updateRecord(dbName,recordId,{"status":previous});
+		if(routeId != "")
+		{
+			zoho.cliq.updateRecord(routeDb,routeId,{"pending":"","reminders":0,"changedat":nowMs});
+		}
+		cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+		openButtons = List();
+		openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		workButtons = List();
+		workButtons.add({"label":"Mark fixed","type":"+","key":"fixed-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		workButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		cardText = "💬 The reporter answered your question about " + label + ":\n" + answers;
+		replyButtons = openButtons;
+		if(previous == "In progress")
+		{
+			replyButtons = workButtons;
+		}
+		target = assignee;
+		if(assignee == "unassigned")
+		{
+			target = escalateTo;
+		}
+		delivered = true;
+		try
+		{
+			dmMsg = Map();
+			dmMsg.put("text",cardText);
+			dmMsg.put("card",{"title":ticketId + " · Reporter answered","theme":"modern-inline"});
+			dmMsg.put("buttons",replyButtons);
+			dmMsg.put("userids",target);
+			dmResp = zoho.cliq.postToBot(botName,dmMsg);
+			if(dmResp != null && dmResp.get("code") != null)
+			{
+				delivered = false;
+			}
+		}
+		catch (err)
+		{
+			delivered = false;
+		}
+		editMsg = {"text":"❓ Question about " + label + ":\n" + questions + "\n\n💬 *Answered.* Your answer was sent to the developer."};
+		// update the card that opened this form: keep the bug details, drop the buttons
+		if(msgChat != "" && msgId != "")
+		{
+			editOk = false;
+			try
+			{
+				editResp = zoho.cliq.editMessage(msgChat,msgId,editMsg,"conduitmsg");
+				if(editResp != null && editResp.get("status") == "success")
+				{
+					editOk = true;
+				}
+			}
+			catch (err)
+			{
+				editOk = false;
+			}
+			if(!editOk)
+			{
+				try
+				{
+					zoho.cliq.editMessage(msgChat,msgId,{"text":editMsg.get("text")},"conduitmsg");
+				}
+				catch (err)
+				{
+					info "could not update the card";
+				}
+			}
+		}
+		return {"text":"Thanks! Your answer was sent to the developer."};
+	}
+	return {"type":"form_error","text":"Unknown action."};
+}
+return {"text":"Unknown form."};

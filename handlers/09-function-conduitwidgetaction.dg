@@ -1,0 +1,193 @@
+// conduitwidgetaction  -  Button function (buttons in the My tickets widget)
+// Buttons on the My tickets widget.
+//   newbug    the "Report a bug" header button: opens the /bug form
+//   open-<id> "Open in Flux": sends the viewer a fresh ticket card in Flux,
+// with the buttons that fit their role. The buttons on it are handled by conduitticketaction.
+botName = "flux";
+dbName = "conduittickets";
+routeDb = "conduitroutes";
+me = user.get("email").toLowerCase();
+targetId = "";
+if(target != null && target.get("id") != null)
+{
+	targetId = target.get("id").toString();
+}
+// ---- "Report a bug" in the widget header: the same form as /bug ----
+if(targetId == "newbug")
+{
+	services = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("services");
+		if(p != null && p.get("services") != null)
+		{
+			services = p.get("services").toMap();
+		}
+	}
+	catch (err)
+	{
+		services = Map();
+	}
+	if(services.size() == 0)
+	{
+		return {"type":"banner","text":"No projects are connected yet.","status":"failure"};
+	}
+	serviceOptions = List();
+	for each svcName in services.keys()
+	{
+		serviceOptions.add({"label":svcName,"value":svcName});
+	}
+	inputs = List();
+	inputs.add({"type":"select","name":"service","label":"Project","placeholder":"Select a project","mandatory":true,"options":serviceOptions});
+	inputs.add({"type":"text","name":"title","label":"Title","placeholder":"Short summary of the problem","mandatory":true});
+	inputs.add({"type":"textarea","name":"description","label":"Description","placeholder":"Steps to reproduce, expected and actual behaviour","mandatory":true});
+	inputs.add({"type":"select","name":"severity","label":"Severity","placeholder":"Select severity","mandatory":true,"options":{{"label":"Blocker","value":"blocker"},{"label":"High","value":"high"},{"label":"Medium","value":"medium"},{"label":"Low","value":"low"}}});
+	// filed outside a chat: tells conduitbugsubmit to send updates to the reporters Flux chat
+	inputs.add({"type":"hidden","name":"srcchat","value":"widget"});
+	return {"type":"form","title":"Report a bug","name":"conduitBugForm","button_label":"Submit","inputs":inputs,"action":{"type":"invoke.function","name":"conduitbugsubmit"}};
+}
+if(!targetId.startsWith("open-"))
+{
+	return {"type":"banner","text":"Unknown action.","status":"failure"};
+}
+recordId = targetId.subString(5);
+ticketResp = zoho.cliq.getRecordById(dbName,recordId);
+if(ticketResp.get("status") == null || !ticketResp.get("status").equalsIgnoreCase("SUCCESS") || ticketResp.get("object") == null)
+{
+	return {"type":"banner","text":"That ticket no longer exists.","status":"failure"};
+}
+ticket = ticketResp.get("object");
+ticketId = ticket.get("ticketid");
+status = ticket.get("status");
+assignee = ifnull(ticket.get("assignee"),"unassigned").toString().toLowerCase();
+tTitle = ticket.get("title");
+tDetails = ifnull(ticket.get("details"),"");
+meta = ticket.get("meta").toList();
+tSeverity = meta.get(0);
+tService = meta.get(1);
+reporter = meta.get(3);
+followers = "";
+if(meta.size() > 6)
+{
+	followers = meta.get(6);
+}
+
+// ---- who is looking ----
+admins = "";
+lead = "";
+try
+{
+	p = zoho.cliq.extension.getProperties("admins");
+	if(p != null && p.get("admins") != null)
+	{
+		admins = p.get("admins").toString().toLowerCase();
+	}
+	p = zoho.cliq.extension.getProperties("services");
+	if(p != null && p.get("services") != null)
+	{
+		svc = p.get("services").toMap().get(tService);
+		if(svc != null)
+		{
+			lead = ifnull(svc.get("teamlead"),"").toString().toLowerCase();
+		}
+	}
+}
+catch (err)
+{
+	info "settings could not be read";
+}
+isAdmin = admins.toList(",").contains(me);
+isLead = isAdmin || lead == me;
+isReporter = reporter == me || followers.toList(";").contains(me);
+
+statusText = status;
+if(status == "Open" && assignee == "unassigned")
+{
+	statusText = "Needs an owner";
+}
+else if(status == "Open")
+{
+	statusText = "Waiting to be accepted";
+}
+else if(status == "Needs info")
+{
+	statusText = "Waiting for details";
+}
+else if(status == "Fixed")
+{
+	statusText = "Fixed, waiting for confirmation";
+}
+buttons = List();
+cardTitle = ticketId + " · " + statusText;
+
+if(assignee == me || (isLead && assignee == "unassigned") || (isAdmin && !isReporter))
+{
+	// developer / lead view: full details and the work buttons
+	cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+	if(assignee != "unassigned")
+	{
+		cardText = cardText + "\n*Assigned to:* " + assignee;
+	}
+	if(status == "Open" && (assignee == me || assignee == "unassigned"))
+	{
+		buttons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		if(assignee == me)
+		{
+			buttons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		}
+		buttons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		buttons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		buttons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	}
+	else if(status == "In progress" && assignee == me)
+	{
+		buttons.add({"label":"Mark fixed","type":"+","key":"fixed-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		buttons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	}
+}
+else if(isReporter)
+{
+	// reporter view: their report and its status, no code or people
+	plain = tDetails;
+	if(plain.contains("\n\n*AI note:*"))
+	{
+		plain = plain.getPrefix("\n\n*AI note:*");
+	}
+	if(plain.contains("\n\n*Likely files:*"))
+	{
+		plain = plain.getPrefix("\n\n*Likely files:*");
+	}
+	cardText = "*" + tTitle + "*\n" + plain + "\n\n*Project:* " + tService + "\n*Severity:* " + tSeverity + "\n*Status:* " + statusText;
+	if(reporter == me)
+	{
+		if(status == "Fixed")
+		{
+			buttons.add({"label":"Close ticket","type":"+","key":"close-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			buttons.add({"label":"Still broken","type":"-","key":"broken-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		}
+		else if(status == "Needs info")
+		{
+			buttons.add({"label":"Answer","type":"+","key":"answer-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		}
+		buttons.add({"label":"Add screenshots","type":"+","key":"attach-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	}
+}
+else
+{
+	return {"type":"banner","text":"This ticket isn't assigned to or reported by you.","status":"failure"};
+}
+
+msg = {"text":cardText,"card":{"title":cardTitle,"theme":"modern-inline"},"userids":me};
+if(buttons.size() > 0)
+{
+	msg.put("buttons",buttons);
+}
+try
+{
+	zoho.cliq.postToBot(botName,msg);
+}
+catch (err)
+{
+	return {"type":"banner","text":"Couldn't reach Flux. Subscribe to the Flux bot and try again.","status":"failure"};
+}
+return {"type":"banner","text":ticketId + " sent to your Flux chat.","status":"success"};

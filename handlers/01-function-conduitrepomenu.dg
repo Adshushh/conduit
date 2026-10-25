@@ -1,0 +1,488 @@
+// conduitrepomenu  -  Button function (buttons on the /repo card)
+// Opens the form for the button clicked on the /repo card.
+key = arguments.get("key");
+
+services = Map();
+try
+{
+	p = zoho.cliq.extension.getProperties("services");
+	if(p != null && p.get("services") != null)
+	{
+		services = p.get("services").toMap();
+	}
+}
+catch (err)
+{
+	services = Map();
+}
+options = List();
+for each svcName in services.keys()
+{
+	options.add({"label":svcName,"value":svcName});
+}
+
+// ---- link requests from /link: Approve or Decline (admins only) ----
+if(key.startsWith("linkok~") || key.startsWith("linkno~"))
+{
+	me = user.get("email").toLowerCase();
+	admins = "";
+	try
+	{
+		p = zoho.cliq.extension.getProperties("admins");
+		if(p != null && p.get("admins") != null)
+		{
+			admins = p.get("admins").toString().toLowerCase();
+		}
+	}
+	catch (err)
+	{
+		admins = "";
+	}
+	if(!admins.toList(",").contains(me))
+	{
+		return {"text":"Only a Conduit admin can approve link requests."};
+	}
+	reqParts = key.toList("~");
+	github = reqParts.get(1);
+	requester = reqParts.get(2);
+	people = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("people");
+		if(p != null && p.get("people") != null)
+		{
+			people = p.get("people").toMap();
+		}
+	}
+	catch (err)
+	{
+		people = Map();
+	}
+	// GitHub names keep the case they were typed in; lookups ignore case
+	existingKey = "";
+	githubLower = github.toLowerCase();
+	for each gk in people.keys()
+	{
+		if(gk.toLowerCase() == githubLower)
+		{
+			existingKey = gk;
+		}
+	}
+	current = "";
+	if(existingKey != "")
+	{
+		current = people.get(existingKey).toString().toLowerCase();
+	}
+	rows = List();
+	rows.add({"GitHub user":github});
+	rows.add({"Cliq user":requester});
+	if(current == requester)
+	{
+		// another admin got here first
+		rows.add({"Status":"Already linked"});
+		return {"type":"message_edit","text":"This request was already approved.","card":{"title":"Link request","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+	}
+	if(reqParts.get(0) == "linkno")
+	{
+		rows.add({"Status":"Declined by " + user.get("first_name")});
+		try
+		{
+			zoho.cliq.postToBot("flux",{"text":"Your request to link *" + github + "* wasn't approved. Ask a Conduit admin if you think it should be.","userids":requester});
+		}
+		catch (err)
+		{
+			info "could not notify the requester";
+		}
+		return {"type":"message_edit","text":"Request declined.","card":{"title":"Link request","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+	}
+	if(existingKey != "")
+	{
+		people.remove(existingKey);
+	}
+	people.put(github,requester);
+	zoho.cliq.extension.setProperties({"people":people.toString()});
+	if(current != "")
+	{
+		rows.add({"Previously":current});
+	}
+	rows.add({"Status":"Approved by " + user.get("first_name")});
+	try
+	{
+		zoho.cliq.postToBot("flux",{"text":"✅ *" + github + "* is now linked to you. Bugs in code by this account will be routed to you.","userids":requester});
+	}
+	catch (err)
+	{
+		info "could not notify the requester";
+	}
+	return {"type":"message_edit","text":"Request approved.","card":{"title":"Link request","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+}
+
+// ---- Reminders button on /repo: show the current state with the matching action ----
+if(key == "reminders")
+{
+	autoRemind = "off";
+	try
+	{
+		p = zoho.cliq.extension.getProperties("autoremind");
+		if(p != null && p.get("autoremind") != null)
+		{
+			autoRemind = p.get("autoremind").toString();
+		}
+	}
+	catch (err)
+	{
+		autoRemind = "off";
+	}
+	remindButtons = List();
+	if(autoRemind == "on")
+	{
+		remindText = "Automatic reminders are *on*. Developers and team leads are reminded about bugs nobody has acted on.";
+		remindButtons.add({"label":"Turn off","type":"-","key":"remindoff","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+	}
+	else
+	{
+		remindText = "Automatic reminders are *off*.";
+		remindButtons.add({"label":"Turn on","type":"+","key":"remindon","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"},"confirm":{"title":"Turn on reminders","description":"Conduit will remind developers and team leads about bugs nobody has acted on.","input":{"type":"user_webhook_token"}}}});
+	}
+	return {"text":remindText,"card":{"title":"Reminders","theme":"modern-inline"},"buttons":remindButtons};
+}
+
+// ---- automatic reminders: hand Conduits indexer a token for this workspace ----
+if(key == "remindon" || key == "remindoff")
+{
+	me = user.get("email").toLowerCase();
+	admins = "";
+	try
+	{
+		p = zoho.cliq.extension.getProperties("admins");
+		if(p != null && p.get("admins") != null)
+		{
+			admins = p.get("admins").toString().toLowerCase();
+		}
+	}
+	catch (err)
+	{
+		admins = "";
+	}
+	if(!admins.toList(",").contains(me))
+	{
+		return {"type":"banner","text":"Only Conduit administrators can change reminders.","status":"failure"};
+	}
+	indexer = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("indexer");
+		if(p != null && p.get("indexer") != null)
+		{
+			indexer = p.get("indexer").toMap();
+		}
+	}
+	catch (err)
+	{
+		indexer = Map();
+	}
+	if(indexer.get("url") == null || indexer.get("secret") == null)
+	{
+		return {"type":"banner","text":"The indexer isn't connected yet. Run /repo again.","status":"failure"};
+	}
+	// a button on an older card: report the current state instead of acting twice
+	autoRemind = "off";
+	try
+	{
+		p = zoho.cliq.extension.getProperties("autoremind");
+		if(p != null && p.get("autoremind") != null)
+		{
+			autoRemind = p.get("autoremind").toString();
+		}
+	}
+	catch (err)
+	{
+		autoRemind = "off";
+	}
+	idxHeaders = Map();
+	idxHeaders.put("X-Conduit-Secret",indexer.get("secret").toString());
+	idxHeaders.put("Content-Type","application/json");
+	idxUrl = indexer.get("url").toString();
+	if(key == "remindon" && autoRemind == "on")
+	{
+		return {"type":"banner","text":"Automatic reminders are already on.","status":"success"};
+	}
+	if(key == "remindoff" && autoRemind != "on")
+	{
+		return {"type":"banner","text":"Automatic reminders are already off.","status":"success"};
+	}
+	if(key == "remindoff")
+	{
+		discResp = postUrl(idxUrl + "/reminders/disconnect","{}",idxHeaders,false);
+		zoho.cliq.extension.setProperties({"autoremind":"off"});
+		return {"type":"banner","text":"Automatic reminders are off.","status":"success"};
+	}
+	// This extensions incoming webhook endpoint: My Extensions -> Conduit -> Connectors ->
+	// Incoming Webhook Endpoints. Paste the Sandbox endpoint while testing and the
+	// Marketplace endpoint before publishing (see the build guide, steps 12 and 14).
+	endpoint = "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=PASTE_APP_KEY";
+	if(endpoint.startsWith("PASTE"))
+	{
+		return {"type":"banner","text":"Reminders aren't configured in this version of Conduit yet.","status":"failure"};
+	}
+	token = "";
+	try
+	{
+		token = ifnull(arguments.get("input").get("token"),"").toString();
+	}
+	catch (err)
+	{
+		token = "";
+	}
+	if(token == "")
+	{
+		return {"type":"banner","text":"No token was created. Try again.","status":"failure"};
+	}
+	connBody = Map();
+	connBody.put("endpoint",endpoint);
+	connBody.put("token",token);
+	connected = false;
+	connJson = connBody.toString();
+	connResp = postUrl(idxUrl + "/reminders/connect",connJson,idxHeaders,false);
+	if(connResp.get("responseCode") == 200)
+	{
+		connected = true;
+	}
+	if(!connected)
+	{
+		return {"type":"banner","text":"Couldn't turn on reminders. Try again in a minute.","status":"failure"};
+	}
+	zoho.cliq.extension.setProperties({"autoremind":"on"});
+	return {"type":"banner","text":"Automatic reminders are on.","status":"success"};
+}
+if(key == "create")
+{
+	inputs = List();
+	inputs.add({"label":"Project name","name":"servicename","type":"text","placeholder":"payments-api","mandatory":true});
+	inputs.add({"label":"Repository","name":"repo","type":"text","placeholder":"owner/repository","mandatory":true});
+	inputs.add({"label":"Branch","name":"branch","type":"text","placeholder":"Leave blank for the default branch","mandatory":false});
+	inputs.add({"label":"Access token","name":"token","type":"text","placeholder":"github_pat_…","mandatory":true});
+	leadPick = Map();
+	leadPick.put("label","Team lead");
+	leadPick.put("name","teamlead");
+	leadPick.put("type","native_select");
+	leadPick.put("data_source","contacts");
+	leadPick.put("placeholder","Choose a member of this organization");
+	leadPick.put("mandatory",true);
+	inputs.add(leadPick);
+	return {"type":"form","title":"Add repository","name":"conduitrepoadd","button_label":"Add","inputs":inputs,"action":{"type":"invoke.function","name":"conduitrepoadd"}};
+}
+if(key == "edit")
+{
+	if(options.size() == 0)
+	{
+		return {"text":"No repositories connected."};
+	}
+	projectInput = {"label":"Project","name":"servicename","type":"select","placeholder":"Select a project","mandatory":true,"options":options};
+	if(options.size() == 1)
+	{
+		projectInput.put("value",options.get(0).get("value"));
+	}
+	inputs = List();
+	inputs.add(projectInput);
+	inputs.add({"label":"Branch","name":"branch","type":"text","placeholder":"Leave blank to keep the current branch","mandatory":false});
+	inputs.add({"label":"Access token","name":"token","type":"text","placeholder":"Unchanged","mandatory":false});
+	return {"type":"form","title":"Re-index repository","name":"conduitreporeindex","button_label":"Re-index","inputs":inputs,"action":{"type":"invoke.function","name":"conduitreporeindex"}};
+}
+if(key == "teamleads")
+{
+	if(options.size() == 0)
+	{
+		return {"text":"No repositories connected."};
+	}
+	inputs = List();
+	leadOrder = "";
+	leadCount = 0;
+	for each leadProject in services.keys()
+	{
+		if(leadCount < 20)
+		{
+			leadCount = leadCount + 1;
+			leadSvc = services.get(leadProject);
+			leadNow = ifnull(leadSvc.get("teamlead"),"").toString();
+			leadInput = Map();
+			leadInput.put("label",leadProject);
+			leadInput.put("name","lead" + leadCount.toString());
+			leadInput.put("type","text");
+			leadInput.put("placeholder","lead@company.com");
+			leadInput.put("mandatory",true);
+			if(leadNow != "")
+			{
+				leadInput.put("value",leadNow);
+			}
+			inputs.add(leadInput);
+			if(leadOrder != "")
+			{
+				leadOrder = leadOrder + ",";
+			}
+			leadOrder = leadOrder + leadProject;
+		}
+	}
+	inputs.add({"type":"hidden","name":"leadorder","value":leadOrder});
+	return {"type":"form","title":"Team leads","name":"teamleads","button_label":"Save","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
+}
+if(key == "delete")
+{
+	if(options.size() == 0)
+	{
+		return {"text":"No repositories connected."};
+	}
+	inputs = List();
+	inputs.add({"label":"Project","name":"servicename","type":"select","placeholder":"Select a project","mandatory":true,"options":options});
+	return {"type":"form","title":"Remove repository","name":"conduitreporemove","button_label":"Remove","inputs":inputs,"action":{"type":"invoke.function","name":"conduitreporemove"}};
+}
+if(key == "settings")
+{
+	admins = "";
+	try
+	{
+		p = zoho.cliq.extension.getProperties("admins");
+		if(p != null && p.get("admins") != null)
+		{
+			admins = p.get("admins").toString();
+		}
+	}
+	catch (err)
+	{
+		admins = "";
+	}
+	indexer = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("indexer");
+		if(p != null && p.get("indexer") != null)
+		{
+			indexer = p.get("indexer").toMap();
+		}
+	}
+	catch (err)
+	{
+		indexer = Map();
+	}
+	remindNow = "4";
+	try
+	{
+		p = zoho.cliq.extension.getProperties("routing");
+		if(p != null && p.get("routing") != null)
+		{
+			remindNow = ifnull(p.get("routing").toMap().get("remindhours"),"4").toString();
+		}
+	}
+	catch (err)
+	{
+		remindNow = "4";
+	}
+	urlInput = {"label":"Indexer URL","name":"indexerurl","type":"text","placeholder":"https://indexer.example.com","mandatory":false};
+	if(indexer.get("url") != null)
+	{
+		urlInput.put("value",indexer.get("url"));
+	}
+	secretHint = "Shared secret";
+	if(indexer.get("secret") != null)
+	{
+		secretHint = "••••••••";
+	}
+	inputs = List();
+	inputs.add(urlInput);
+	inputs.add({"label":"Indexer secret","name":"indexersecret","type":"text","placeholder":secretHint,"mandatory":false});
+	inputs.add({"label":"Reminder interval (hours)","name":"remindhours","type":"text","placeholder":"4","mandatory":true,"value":remindNow});
+	// administrators: pick people from the organization instead of typing emails
+	me = user.get("email").toLowerCase();
+	adminsLower = admins.toLowerCase();
+	adminList = adminsLower.toList(",");
+	adminHint = "Current: " + admins.replaceAll(",",", ");
+	if(adminHint.length() > 95)
+	{
+		adminHint = adminHint.subString(0,94) + "…";
+	}
+	pickInput = Map();
+	pickInput.put("label","Add administrators");
+	pickInput.put("name","addadmins");
+	pickInput.put("type","native_select");
+	pickInput.put("data_source","contacts");
+	pickInput.put("multiple",true);
+	pickInput.put("max_selections",10);
+	pickInput.put("placeholder","Choose people");
+	pickInput.put("hint",adminHint);
+	pickInput.put("mandatory",false);
+	inputs.add(pickInput);
+	removeOptions = List();
+	for each adminItem in adminList
+	{
+		adminEmail = adminItem.trim();
+		if(adminEmail != "" && adminEmail != me)
+		{
+			removeOptions.add({"label":adminEmail,"value":adminEmail});
+		}
+	}
+	if(removeOptions.size() > 0)
+	{
+		inputs.add({"label":"Remove an administrator","name":"removeadmin","type":"select","placeholder":"Choose an administrator","mandatory":false,"options":removeOptions});
+	}
+	return {"type":"form","title":"Settings","name":"settings","button_label":"Save","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
+}
+if(key == "people" || key == "peoplelink" || key == "peopleunlink")
+{
+	people = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("people");
+		if(p != null && p.get("people") != null)
+		{
+			people = p.get("people").toMap();
+		}
+	}
+	catch (err)
+	{
+		people = Map();
+	}
+	if(key == "peoplelink")
+	{
+		inputs = List();
+		inputs.add({"label":"GitHub user","name":"github","type":"text","placeholder":"Username or commit email","mandatory":true});
+		personInput = Map();
+		personInput.put("label","Cliq user");
+		personInput.put("name","email");
+		personInput.put("type","native_select");
+		personInput.put("data_source","contacts");
+		personInput.put("placeholder","Choose a member of this organization");
+		personInput.put("mandatory",true);
+		inputs.add(personInput);
+		return {"type":"form","title":"Link developer","name":"linkdev","button_label":"Link","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
+	}
+	if(key == "peopleunlink")
+	{
+		if(people.size() == 0)
+		{
+			return {"text":"No developers are linked."};
+		}
+		devOptions = List();
+		for each gh in people.keys()
+		{
+			devOptions.add({"label":gh + " → " + people.get(gh),"value":gh});
+		}
+		inputs = List();
+		inputs.add({"label":"Developer","name":"github","type":"select","placeholder":"Select a developer","mandatory":true,"options":devOptions});
+		return {"type":"form","title":"Unlink developer","name":"unlinkdev","button_label":"Unlink","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
+	}
+	// list everyone who is linked, with Link / Unlink buttons
+	devButtons = List();
+	devButtons.add({"label":"Link developer","type":"+","key":"peoplelink","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+	devButtons.add({"label":"Unlink developer","type":"-","key":"peopleunlink","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+	if(people.size() == 0)
+	{
+		return {"text":"No developers linked.","card":{"title":"Developers","theme":"modern-inline"},"buttons":devButtons};
+	}
+	devRows = List();
+	for each gh in people.keys()
+	{
+		devRows.add({"GitHub user":gh,"Cliq user":people.get(gh)});
+	}
+	return {"text":people.size().toString() + " linked","card":{"title":"Developers","theme":"modern-inline"},"slides":{{"type":"table","data":{"headers":{"GitHub user","Cliq user"},"rows":devRows}}},"buttons":devButtons};
+}
+return {"text":"Unknown option."};
