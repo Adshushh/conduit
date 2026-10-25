@@ -1946,11 +1946,12 @@ else if(formName == "ticketnote")
 							{
 								acName = acName.getPrefix(" ");
 							}
-							acLabel = "Assign to " + acName;
-							if(acLabel.length() > 20)
+							// buttons fit about 20 characters: keep the name whole and shorten only long ones
+							if(acName.length() > 13)
 							{
-								acLabel = acLabel.subString(0,20);
+								acName = acName.subString(0,12) + "…";
 							}
+							acLabel = "Assign " + acName;
 							assignButton = Map();
 							assignButton.put("label",acLabel);
 							assignButton.put("type","+");
