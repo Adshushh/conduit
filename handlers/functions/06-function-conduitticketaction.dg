@@ -1,5 +1,6 @@
 // conduitticketaction  -  Button function (buttons on ticket cards)
-// Every button on a ticket. The button key is "<action>-<record id>".
+// Every button on a ticket. The button key is "<action>-<record id>",
+// except Assign to: "assignto-<record id>-<position in the candidate list>".
 botName = "flux";
 dbName = "conduittickets";
 routeDb = "conduitroutes";
@@ -105,6 +106,102 @@ unassigned = assignee == "unassigned";
 if(status == "Closed" || status == "Won't fix")
 {
 	return {"text":label + " is already " + status.toLowerCase() + "."};
+}
+
+// ---- Assign to: the team lead picks the owner of a low-confidence bug ----
+// key: assignto-<record id>-<position in the candidate list>
+if(op == "assignto")
+{
+	leadList = escalateTo.replaceAll(" ","").toLowerCase().toList(",");
+	if(!leadList.contains(me) && !isAdmin)
+	{
+		return {"text":"Only " + escalateName + " can choose who owns " + ticketId + "."};
+	}
+	if(status != "Open" || !unassigned)
+	{
+		return {"text":label + " is already " + status.toLowerCase() + " with " + assignee + "."};
+	}
+	pickIndex = -1;
+	if(keyParts.size() > 2 && keyParts.get(2).matches("[0-9]{1,2}"))
+	{
+		pickIndex = keyParts.get(2).toLong();
+	}
+	if(pickIndex < 0 || pickIndex >= candList.size())
+	{
+		return {"text":"That developer is no longer on the list for " + ticketId + ". Use Forward instead."};
+	}
+	pickCand = candList.get(pickIndex);
+	pickEmail = ifnull(pickCand.get("cliq"),"").toString().toLowerCase();
+	pickName = ifnull(pickCand.get("name"),"").toString();
+	if(pickName == "")
+	{
+		pickName = pickEmail;
+	}
+	if(pickEmail == "")
+	{
+		return {"text":pickName + " isn't linked to a Cliq user. Use Forward instead."};
+	}
+	cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+	openButtons = List();
+	openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	delivered = true;
+	try
+	{
+		dmMsg = Map();
+		dmMsg.put("text",cardText);
+		dmMsg.put("card",{"title":ticketId + " · New bug for you","theme":"modern-inline"});
+		dmMsg.put("buttons",openButtons);
+		dmMsg.put("userids",pickEmail);
+		dmResp = zoho.cliq.postToBot(botName,dmMsg);
+		if(dmResp != null && dmResp.get("code") != null)
+		{
+			delivered = false;
+		}
+	}
+	catch (err)
+	{
+		delivered = false;
+	}
+	if(!delivered)
+	{
+		return {"text":pickEmail + " couldn't be messaged (not subscribed to Flux). Choose someone else or use Forward."};
+	}
+	zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":pickEmail});
+	if(routeId != "")
+	{
+		zoho.cliq.updateRecord(routeDb,routeId,{"reminders":0,"changedat":nowMs});
+	}
+	noteMsg = {"text":"👤 " + label + " was assigned to " + pickEmail + " by " + myName + "."};
+	sent = true;
+	try
+	{
+		notifyResp = zoho.cliq.postToChat(originChat,noteMsg);
+		if(notifyResp != null && notifyResp.get("code") != null)
+		{
+			sent = false;
+		}
+	}
+	catch (err)
+	{
+		sent = false;
+	}
+	if(!sent)
+	{
+		try
+		{
+			noteMsg.put("userids",reporter);
+			zoho.cliq.postToBot(botName,noteMsg);
+		}
+		catch (err)
+		{
+			info "could not notify the reporter";
+		}
+	}
+	return {"type":"message_edit","text":cardInfo + "\n\n👤 *Assigned to " + pickName + " (" + pickEmail + ") by you.*","card":{"title":ticketId + " · Assigned","theme":"modern-inline"}};
 }
 
 if(op == "attach")
@@ -533,6 +630,89 @@ else if(op == "answer" || op == "skip")
 				newAssignee = candEmail;
 			}
 		}
+		minConfidence = 60;
+		try
+		{
+			p = zoho.cliq.extension.getProperties("routing");
+			if(p != null && p.get("routing") != null)
+			{
+				minText = ifnull(p.get("routing").toMap().get("minconfidence"),"60").toString();
+				if(minText.matches("[0-9]{1,3}"))
+				{
+					minConfidence = minText.toLong();
+				}
+			}
+		}
+		catch (err)
+		{
+			minConfidence = 60;
+		}
+		// ---- routing confidence: below the minimum, the team lead chooses the owner ----
+		// each candidate carries pct (confidence) and share; the first one also carries where (the AI view of the code)
+		chosenPct = 100;
+		whereText = "";
+		confWho = "";
+		whoShown = 0;
+		for each pc in candList
+		{
+			pcEmail = ifnull(pc.get("cliq"),"").toString().toLowerCase();
+			pcPct = ifnull(pc.get("pct"),"").toString();
+			if(newAssignee != "" && pcEmail == newAssignee && pcPct.matches("[0-9]{1,3}"))
+			{
+				chosenPct = pcPct.toLong();
+			}
+			if(whereText == "")
+			{
+				whereText = ifnull(pc.get("where"),"").toString();
+			}
+			pcShare = ifnull(pc.get("share"),"").toString();
+			if(whoShown < 3 && pcShare != "")
+			{
+				pcLabel = ifnull(pc.get("name"),"").toString();
+				if(pcEmail != "")
+				{
+					pcLabel = pcLabel + " (" + pcEmail + ")";
+				}
+				else
+				{
+					pcLabel = pcLabel + ", not linked";
+				}
+				confWho = confWho + "\n   " + pcLabel + ": " + pcShare + "% of the matched code";
+				whoShown = whoShown + 1;
+			}
+		}
+		lowConfidence = false;
+		if(newAssignee != "" && chosenPct < minConfidence)
+		{
+			lowConfidence = true;
+			newAssignee = "";
+		}
+		confText = "";
+		if(lowConfidence)
+		{
+			filled = (chosenPct.toDecimal() / 20).round(0);
+			meter = "";
+			for each step in {1,2,3,4,5}
+			{
+				if(step <= filled)
+				{
+					meter = meter + "▰";
+				}
+				else
+				{
+					meter = meter + "▱";
+				}
+			}
+			confText = "\n\n*Routing confidence:* " + meter + " " + chosenPct.toString() + "% (minimum " + minConfidence.toString() + "%)";
+		}
+		if(whereText != "")
+		{
+			confText = confText + "\n• *Where:* " + whereText;
+		}
+		if(confWho != "")
+		{
+			confText = confText + "\n• *Who:*" + confWho;
+		}
 		cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
 		openButtons = List();
 		openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
@@ -576,20 +756,70 @@ else if(op == "answer" || op == "skip")
 		if(newAssignee == "")
 		{
 			zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
+			leadTitle = ticketId + " · Needs an owner";
+			leadText = cardText + confText;
 			leadButtons = List();
-			for each b in openButtons
+			if(lowConfidence)
 			{
-				if(!b.get("key").startsWith("notmine-"))
+				// a close call: one button per likely owner, then the usual choices
+				leadTitle = ticketId + " · Who should own this?";
+				assignShown = 0;
+				candIndex = 0;
+				for each ac in candList
 				{
-					leadButtons.add(b);
+					acEmail = ifnull(ac.get("cliq"),"").toString().toLowerCase();
+					if(assignShown < 2 && acEmail != "" && !declined.toList(",").contains(acEmail))
+					{
+						acName = ifnull(ac.get("name"),"").toString().trim();
+						if(acName == "")
+						{
+							acName = acEmail.getPrefix("@");
+						}
+						if(acName.contains(" "))
+						{
+							acName = acName.getPrefix(" ");
+						}
+						acLabel = "Assign to " + acName;
+						if(acLabel.length() > 20)
+						{
+							acLabel = acLabel.subString(0,20);
+						}
+						assignButton = Map();
+						assignButton.put("label",acLabel);
+						assignButton.put("type","+");
+						assignButton.put("key","assignto-" + recordId + "-" + candIndex.toString());
+						assignButton.put("action",{"type":"invoke.function","data":{"name":"conduitticketaction"}});
+						leadButtons.add(assignButton);
+						assignShown = assignShown + 1;
+					}
+					candIndex = candIndex + 1;
+				}
+				for each b in openButtons
+				{
+					bKey = b.get("key");
+					if(bKey.startsWith("forward-") || bKey.startsWith("needinfo-") || bKey.startsWith("wontfix-"))
+					{
+						leadButtons.add(b);
+					}
+				}
+			}
+			else
+			{
+				// nobody owns it yet, so Not mine makes no sense on the team lead card
+				for each b in openButtons
+				{
+					if(!b.get("key").startsWith("notmine-"))
+					{
+						leadButtons.add(b);
+					}
 				}
 			}
 			adminsDelivered = true;
 			try
 			{
 				dmMsg = Map();
-				dmMsg.put("text",cardText);
-				dmMsg.put("card",{"title":ticketId + " · Needs an owner","theme":"modern-inline"});
+				dmMsg.put("text",leadText);
+				dmMsg.put("card",{"title":leadTitle,"theme":"modern-inline"});
 				dmMsg.put("buttons",leadButtons);
 				dmMsg.put("userids",escalateTo);
 				dmResp = zoho.cliq.postToBot(botName,dmMsg);

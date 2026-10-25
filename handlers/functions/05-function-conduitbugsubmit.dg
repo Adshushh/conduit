@@ -129,6 +129,23 @@ catch (err)
 {
 	remindHours = "4";
 }
+minConfidence = 60;
+try
+{
+	p = zoho.cliq.extension.getProperties("routing");
+	if(p != null && p.get("routing") != null)
+	{
+		minText = ifnull(p.get("routing").toMap().get("minconfidence"),"60").toString();
+		if(minText.matches("[0-9]{1,3}"))
+		{
+			minConfidence = minText.toLong();
+		}
+	}
+}
+catch (err)
+{
+	minConfidence = 60;
+}
 svcKey = svcName;
 escalateTo = "";
 leadSvc = services.get(svcKey);
@@ -246,12 +263,47 @@ if(details.length() > 990)
 {
 	details = details.subString(0,990);
 }
+whereNote = "";
+codeConf = result.get("code_confidence");
+if(codeConf != null)
+{
+	whereNote = ifnull(codeConf.get("level"),"").toString();
+	whereReason = ifnull(codeConf.get("reason"),"").toString();
+	if(whereReason != "")
+	{
+		whereNote = whereNote + ": " + whereReason;
+	}
+	if(whereNote.length() > 140)
+	{
+		whereNote = whereNote.subString(0,140);
+	}
+}
 // keep only what routing needs, so the list fits in one field
 compact = List();
 whoText = "";
 for each c in candidates
 {
-	compact.add({"cliq":ifnull(c.get("cliq"),""),"name":ifnull(c.get("name"),""),"key":ifnull(c.get("key"),"")});
+	entry = Map();
+	entry.put("cliq",ifnull(c.get("cliq"),"").toString());
+	entry.put("name",ifnull(c.get("name"),"").toString());
+	entry.put("key",ifnull(c.get("key"),"").toString());
+	entryPct = "";
+	if(c.get("confidence") != null)
+	{
+		entryPct = c.get("confidence").toString();
+	}
+	entry.put("pct",entryPct);
+	entryShare = "";
+	if(c.get("share") != null)
+	{
+		entryShare = c.get("share").toString();
+	}
+	entry.put("share",entryShare);
+	if(compact.size() == 0 && whereNote != "")
+	{
+		entry.put("where",whereNote);
+	}
+	compact.add(entry);
 	who = c.get("name") + " (" + c.get("key") + ")";
 	if(ifnull(c.get("cliq"),"") == "")
 	{
@@ -535,6 +587,72 @@ for each cand in candList
 		newAssignee = candEmail;
 	}
 }
+// ---- routing confidence: below the minimum, the team lead chooses the owner ----
+// each candidate carries pct (confidence) and share; the first one also carries where (the AI view of the code)
+chosenPct = 100;
+whereText = "";
+confWho = "";
+whoShown = 0;
+for each pc in candList
+{
+	pcEmail = ifnull(pc.get("cliq"),"").toString().toLowerCase();
+	pcPct = ifnull(pc.get("pct"),"").toString();
+	if(newAssignee != "" && pcEmail == newAssignee && pcPct.matches("[0-9]{1,3}"))
+	{
+		chosenPct = pcPct.toLong();
+	}
+	if(whereText == "")
+	{
+		whereText = ifnull(pc.get("where"),"").toString();
+	}
+	pcShare = ifnull(pc.get("share"),"").toString();
+	if(whoShown < 3 && pcShare != "")
+	{
+		pcLabel = ifnull(pc.get("name"),"").toString();
+		if(pcEmail != "")
+		{
+			pcLabel = pcLabel + " (" + pcEmail + ")";
+		}
+		else
+		{
+			pcLabel = pcLabel + ", not linked";
+		}
+		confWho = confWho + "\n   " + pcLabel + ": " + pcShare + "% of the matched code";
+		whoShown = whoShown + 1;
+	}
+}
+lowConfidence = false;
+if(newAssignee != "" && chosenPct < minConfidence)
+{
+	lowConfidence = true;
+	newAssignee = "";
+}
+confText = "";
+if(lowConfidence)
+{
+	filled = (chosenPct.toDecimal() / 20).round(0);
+	meter = "";
+	for each step in {1,2,3,4,5}
+	{
+		if(step <= filled)
+		{
+			meter = meter + "▰";
+		}
+		else
+		{
+			meter = meter + "▱";
+		}
+	}
+	confText = "\n\n*Routing confidence:* " + meter + " " + chosenPct.toString() + "% (minimum " + minConfidence.toString() + "%)";
+}
+if(whereText != "")
+{
+	confText = confText + "\n• *Where:* " + whereText;
+}
+if(confWho != "")
+{
+	confText = confText + "\n• *Who:*" + confWho;
+}
 reporterLine = reporter;
 if(onBehalf)
 {
@@ -595,20 +713,70 @@ if(newAssignee != "")
 if(newAssignee == "")
 {
 	zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
+	leadTitle = ticketId + " · Needs an owner";
+	leadText = cardText + confText;
 	leadButtons = List();
-	for each b in openButtons
+	if(lowConfidence)
 	{
-		if(!b.get("key").startsWith("notmine-"))
+		// a close call: one button per likely owner, then the usual choices
+		leadTitle = ticketId + " · Who should own this?";
+		assignShown = 0;
+		candIndex = 0;
+		for each ac in candList
 		{
-			leadButtons.add(b);
+			acEmail = ifnull(ac.get("cliq"),"").toString().toLowerCase();
+			if(assignShown < 2 && acEmail != "" && !declined.toList(",").contains(acEmail))
+			{
+				acName = ifnull(ac.get("name"),"").toString().trim();
+				if(acName == "")
+				{
+					acName = acEmail.getPrefix("@");
+				}
+				if(acName.contains(" "))
+				{
+					acName = acName.getPrefix(" ");
+				}
+				acLabel = "Assign to " + acName;
+				if(acLabel.length() > 20)
+				{
+					acLabel = acLabel.subString(0,20);
+				}
+				assignButton = Map();
+				assignButton.put("label",acLabel);
+				assignButton.put("type","+");
+				assignButton.put("key","assignto-" + recordId + "-" + candIndex.toString());
+				assignButton.put("action",{"type":"invoke.function","data":{"name":"conduitticketaction"}});
+				leadButtons.add(assignButton);
+				assignShown = assignShown + 1;
+			}
+			candIndex = candIndex + 1;
+		}
+		for each b in openButtons
+		{
+			bKey = b.get("key");
+			if(bKey.startsWith("forward-") || bKey.startsWith("needinfo-") || bKey.startsWith("wontfix-"))
+			{
+				leadButtons.add(b);
+			}
+		}
+	}
+	else
+	{
+		// nobody owns it yet, so Not mine makes no sense on the team lead card
+		for each b in openButtons
+		{
+			if(!b.get("key").startsWith("notmine-"))
+			{
+				leadButtons.add(b);
+			}
 		}
 	}
 	adminsDelivered = true;
 	try
 	{
 		dmMsg = Map();
-		dmMsg.put("text",cardText);
-		dmMsg.put("card",{"title":ticketId + " · Needs an owner","theme":"modern-inline"});
+		dmMsg.put("text",leadText);
+		dmMsg.put("card",{"title":leadTitle,"theme":"modern-inline"});
 		dmMsg.put("buttons",leadButtons);
 		dmMsg.put("userids",escalateTo);
 		dmResp = zoho.cliq.postToBot(botName,dmMsg);

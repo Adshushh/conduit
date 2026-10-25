@@ -43,6 +43,7 @@ In `/repo`, click **Settings**:
 - **Add administrators:** pick colleagues from your organization.
 - **Remove an administrator:** choose one to remove.
 - **Reminder interval (hours):** how long a ticket can sit untouched before Conduit sends a reminder. The default is 4 hours.
+- **Minimum routing confidence (%):** bugs Conduit isn't sure about go to the team lead to choose the owner, instead of straight to a developer. The default is 60%. Raise it to have leads check more bugs; lower it to route more bugs directly. See [How confidence works](#how-confidence-works).
 - **Indexer URL / Indexer secret:** leave these blank unless you host your own indexer.
 
 ### Step 4: Add a repository
@@ -113,6 +114,21 @@ An admin makes you the team lead when they add your project. You are the safety 
   - **Won't fix:** close it with a reason, which the reporter sees.
 - **Reminders** (if your admin turned them on): Flux reminds you about unowned tickets every interval until someone owns them.
 - **A daily digest:** every weekday morning at 9:30 (Asia/Kolkata time), Flux sends you a summary of your projects' open tickets. If nothing is open, you get no message.
+
+### "Who should own this?" cards
+When Conduit isn't confident enough about who should fix a bug, it asks you instead of guessing. The card shows:
+- **Routing confidence**, for example `▰▰▱▱▱ 41% (minimum 60%)`.
+- **Where:** how sure the AI is that the bug is in the files it found, and why.
+- **Who:** the developers who wrote that code, with their share of it.
+
+Buttons: **Assign to** (one per likely owner), **Forward**, **Need info**, **Won't fix**. The developer you pick gets the bug as usual. Developers never see the confidence.
+
+#### How confidence works
+Conduit answers two questions:
+1. **Where is the bug?** The AI reads the report and the code it found and says how sure it is: high (90%), medium (65%) or low (35%). If the AI is unavailable, Conduit uses 65%.
+2. **Who wrote that code?** Each developer's share of the matched lines, from `git blame`. With fewer than 5 matched lines in total, shares are capped at 50%.
+
+A developer's confidence is the **lower** of the two. Below the minimum set in `/repo → Settings`, the bug comes to you. If a developer later clicks **Not mine**, the bug moves to the next person on the list without asking you again.
 
 ### The My tickets widget
 Open **My tickets** from the Cliq sidebar. As a team lead you see four tabs:

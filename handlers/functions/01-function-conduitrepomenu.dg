@@ -365,17 +365,21 @@ if(key == "settings")
 		indexer = Map();
 	}
 	remindNow = "4";
+	confidenceNow = "60";
 	try
 	{
 		p = zoho.cliq.extension.getProperties("routing");
 		if(p != null && p.get("routing") != null)
 		{
-			remindNow = ifnull(p.get("routing").toMap().get("remindhours"),"4").toString();
+			routingNow = p.get("routing").toMap();
+			remindNow = ifnull(routingNow.get("remindhours"),"4").toString();
+			confidenceNow = ifnull(routingNow.get("minconfidence"),"60").toString();
 		}
 	}
 	catch (err)
 	{
 		remindNow = "4";
+		confidenceNow = "60";
 	}
 	urlInput = {"label":"Indexer URL","name":"indexerurl","type":"text","placeholder":"https://indexer.example.com","mandatory":false};
 	if(indexer.get("url") != null)
@@ -391,6 +395,16 @@ if(key == "settings")
 	inputs.add(urlInput);
 	inputs.add({"label":"Indexer secret","name":"indexersecret","type":"text","placeholder":secretHint,"mandatory":false});
 	inputs.add({"label":"Reminder interval (hours)","name":"remindhours","type":"text","placeholder":"4","mandatory":true,"value":remindNow});
+	// bugs routed with less confidence than this go to the team lead to decide
+	confidenceInput = Map();
+	confidenceInput.put("label","Minimum routing confidence (%)");
+	confidenceInput.put("name","minconfidence");
+	confidenceInput.put("type","text");
+	confidenceInput.put("placeholder","60");
+	confidenceInput.put("hint","Below this, the team lead chooses the owner");
+	confidenceInput.put("mandatory",true);
+	confidenceInput.put("value",confidenceNow);
+	inputs.add(confidenceInput);
 	// administrators: pick people from the organization instead of typing emails
 	me = user.get("email").toLowerCase();
 	adminsLower = admins.toLowerCase();

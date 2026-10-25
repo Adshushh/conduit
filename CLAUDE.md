@@ -95,6 +95,11 @@ Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bun
 - **Team lead is mandatory.** It's picked in Add repo and edited through `/repo → Team leads`. Re-index has no team-lead field.
 - **Branch is typed.** In Add repo, blank means the default branch. In Re-index, blank keeps the current branch. Typed branches are checked against GitHub.
 - **Routing:** search → AI ranks the files → blame on the top 3 files → score = lines × file weight (3/2/1) → map authors through `people`. Nobody linked or matched means "Needs an owner", sent to the team lead (or the admins if there's no lead).
+- **Routing confidence (two parts):** where = the AI's confidence that the cause is in the ranked files (high 90, medium 65, low 35; 65 without AI); who = the candidate's share of all scored code (capped at 50 when fewer than 5 lines were blamed). Candidate confidence = the lower of the two. The indexer only reports it; the extension decides.
+  - Admins set **Minimum routing confidence (%)** in Settings (property `routing.minconfidence`, stored as text, default 60).
+  - At first assignment (05 normal report, 06 Route it anyway, 07 answered questions, 08 different bug), if the chosen developer is below the minimum, the team lead gets "Who should own this?" with the meter, Where and Who lines and up to 2 **Assign to** buttons (key `assignto-<record>-<candidate position>`, handled in 06; only the lead or admins), plus Forward, Need info and Won't fix.
+  - Developers never see the meter. **Not mine** and reminders move to the next candidate with no confidence check.
+  - `conduitroutes.candidates` entries carry `pct` and `share`; the first entry also carries `where`. Old tickets without them count as 100%.
 - **Ticket updates go to the reporter's Flux chat** (`originChat = "dm"`), never back into the channel the bug was filed from.
 - **Non-admin `/link name`** sends Approve/Decline cards to every admin in Flux.
 - **`/sweep`** offers only non-empty items. Repositories can be swept only together with Tickets when tickets exist. Confirmation is the Cliq confirm dialog on "Sweep now".
