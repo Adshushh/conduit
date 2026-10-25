@@ -285,11 +285,19 @@ for each t in pick
 		{
 			statusText = "Fixed, waiting for confirmation";
 		}
-		// ticket ids are BUG-yyMMddHHmmss, so the age comes from the id
+		// age: older ids are BUG-yyMMddHHmmss and carry the time; newer ones (CANTEEN-1) use the record time
 		ageText = "";
 		try
 		{
-			createdMs = ticketId.subString(4).toTime("yyMMddHHmmss").toLong();
+			createdMs = 0;
+			if(ticketId.startsWith("BUG-") && ticketId.length() == 16)
+			{
+				createdMs = ticketId.subString(4).toTime("yyMMddHHmmss").toLong();
+			}
+			else
+			{
+				createdMs = t.get("created_time").toLong();
+			}
 			mins = ((nowMs - createdMs) / 60000).toLong();
 			if(mins < 60)
 			{

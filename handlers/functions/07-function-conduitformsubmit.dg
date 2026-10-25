@@ -1300,10 +1300,106 @@ else if(formName == "ticketnote")
 			return {"type":"form_error","text":"Please answer at least one question."};
 		}
 		tDetails = tDetails + "\n\n*Reporter added:*\n" + answers;
-		if(tDetails.length() > 990)
+		fitIn = tDetails;
+		// ---- fit the details into 990 characters: shorten the description and old updates, keep the files ----
+		fitParts = fitIn.toString().toList("\n\n*");
+		fitDesc = "";
+		fitNote = "";
+		fitFiles = "";
+		fitUpdates = List();
+		fitPartNo = 0;
+		for each fitPart in fitParts
 		{
-			tDetails = tDetails.subString(0,990);
+			if(fitPartNo == 0)
+			{
+				fitDesc = fitPart;
+			}
+			else if(fitPart.startsWith("AI note:*"))
+			{
+				fitNote = fitPart.getSuffix("AI note:*").trim();
+			}
+			else if(fitPart.startsWith("Likely files:*"))
+			{
+				fitFiles = fitPart.getSuffix("Likely files:*").trim();
+			}
+			else if(fitPart.contains(":*"))
+			{
+				fitUpdates.add("\n\n*" + fitPart);
+			}
+			else
+			{
+				fitDesc = fitDesc + "\n\n*" + fitPart;
+			}
+			fitPartNo = fitPartNo + 1;
 		}
+		fitFilesBlock = "";
+		if(fitFiles != "")
+		{
+			if(fitFiles.length() > 300)
+			{
+				fitFiles = fitFiles.subString(0,300);
+			}
+			fitFilesBlock = "\n\n*Likely files:*\n" + fitFiles;
+		}
+		fitNoteBlock = "";
+		if(fitNote != "")
+		{
+			if(fitNote.length() > 300)
+			{
+				fitNote = fitNote.subString(0,299) + "…";
+			}
+			fitNoteBlock = "\n\n*AI note:* " + fitNote;
+		}
+		// updates: at least 300 characters, more when the description is short; drop the oldest first
+		fitDescLen = fitDesc.trim().length();
+		if(fitDescLen > 400)
+		{
+			fitDescLen = 400;
+		}
+		fitUpdRoom = 990 - fitFilesBlock.length() - fitNoteBlock.length() - fitDescLen;
+		if(fitUpdRoom < 300)
+		{
+			fitUpdRoom = 300;
+		}
+		fitTotal = 0;
+		for each fitU in fitUpdates
+		{
+			fitTotal = fitTotal + fitU.length();
+		}
+		fitUpdatesBlock = "";
+		for each fitU2 in fitUpdates
+		{
+			if(fitTotal > fitUpdRoom)
+			{
+				fitTotal = fitTotal - fitU2.length();
+			}
+			else
+			{
+				fitUpdatesBlock = fitUpdatesBlock + fitU2;
+			}
+		}
+		if(fitUpdatesBlock == "" && fitUpdates.size() > 0)
+		{
+			// the newest update alone is too long: keep it, shortened
+			fitUpdatesBlock = fitUpdates.get(fitUpdates.size() - 1);
+			fitUpdatesBlock = fitUpdatesBlock.subString(0,fitUpdRoom - 1) + "…";
+		}
+		fitRoom = 990 - fitFilesBlock.length() - fitNoteBlock.length() - fitUpdatesBlock.length();
+		if(fitRoom < 150)
+		{
+			fitRoom = 150;
+		}
+		fitDesc = fitDesc.trim();
+		if(fitDesc.length() > fitRoom)
+		{
+			fitDesc = fitDesc.subString(0,fitRoom - 1) + "…";
+		}
+		fitOut = fitDesc + fitNoteBlock + fitFilesBlock + fitUpdatesBlock;
+		if(fitOut.length() > 990)
+		{
+			fitOut = fitOut.subString(0,990);
+		}
+		tDetails = fitOut;
 		zoho.cliq.updateRecord(dbName,recordId,{"details":tDetails});
 
 		if(pending == "triage")
