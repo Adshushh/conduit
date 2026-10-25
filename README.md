@@ -1,14 +1,222 @@
 # Conduit
 
-Zoho Cliq extension (Cliqtrix) that routes bug reports to the developer who wrote the broken code. Bot: **Flux**.
+Conduit is a Zoho Cliq extension that sends each bug report to the developer who wrote the broken code. Its bot is **Flux**.
 
-- `handlers/` — the 21 Deluge handlers, numbered to match the component table in `CLAUDE.md`. Paste each file into the component named in its filename.
-  - `functions/` (01–09, 20, 21), `commands/` (10, 11, 12, 19), `message-actions/` (13), `widgets/` (14, 15), `schedulers/` (16), `bot/` (17), `incoming-webhook/` (18)
-- `CLAUDE.md` — architecture, product rules and Deluge editor quirks.
+When someone reports a bug, Conduit searches the project's code for the files behind it, runs `git blame` on them, and sends the ticket to the developer whose lines are most involved. If nobody matches, the ticket goes to the project's team lead.
 
-Placeholders to fill in Cliq after pasting (never commit the real values):
+This guide has three parts:
+
+1. [Org admin: setting Conduit up](#1-org-admin-setting-conduit-up)
+2. [Team lead: running your project's tickets](#2-team-lead-running-your-projects-tickets)
+3. [Employees: reporting and fixing bugs](#3-employees-reporting-and-fixing-bugs)
+
+For people building the extension itself, see [For developers of Conduit](#for-developers-of-conduit) at the end.
+
+---
+
+## 1. Org admin: setting Conduit up
+
+### Before you start
+- You need permission to install extensions in your Cliq organization.
+- For each project, you need a **GitHub access token** that can read the repository. A fine-grained token with **Contents: Read-only** on that repository is enough.
+- Decide who the **team lead** is for each project. Every project must have one, and they must be a member of your Cliq organization.
+
+### Step 1: Install Conduit
+1. Install **Conduit** from the Zoho Marketplace into your Cliq organization.
+2. When Cliq asks you to authorize the extension's connections, approve all of them:
+   - `conduitcliq`: checks that the people you add are members of your organization.
+   - `conduitdata`: lets reminders and the daily digest read tickets.
+   - `conduitmsg`: lets Flux update its cards.
+3. Open a chat with the **Flux** bot once, so you receive its messages.
+
+### Step 2: Run `/repo`
+Type `/repo` in any chat.
+
+- **The first person to run `/repo` becomes a Conduit administrator.** Make sure that's you.
+- On this first run, Conduit registers your organization with the hosted Conduit service. Your org gets its own secret, so your code and tickets are kept separate from every other org.
+- The card shows an overview. Check that **Indexer** says **Connected**. If it says *Not connected* or *Not reachable*, see [Troubleshooting](#troubleshooting).
+
+Only administrators can use `/repo` and `/sweep`.
+
+### Step 3: Add administrators (optional)
+In `/repo`, click **Settings**:
+- **Add administrators:** pick colleagues from your organization.
+- **Remove an administrator:** choose one to remove.
+- **Reminder interval (hours):** how long a ticket can sit untouched before Conduit sends a reminder. The default is 4 hours.
+- **Indexer URL / Indexer secret:** leave these blank unless you host your own indexer.
+
+### Step 4: Add a repository
+In `/repo`, click **Add repo** and fill in:
+
+| Field | What to enter |
+|---|---|
+| Project name | A short name people will pick when reporting bugs, such as `payments-api` |
+| Repository | `owner/repository`, such as `acme/payments-api` |
+| Branch | Leave blank to use the default branch, or type a branch name |
+| Access token | The GitHub token from "Before you start" |
+| Team lead | Pick a member of your organization |
+
+Conduit checks the token, the repository and the branch with GitHub, saves the project, and starts **indexing** the code. Indexing can take a few minutes on a large repository. Run `/repo` again to see the progress in the **Index** column: *Indexing…* turns into *Indexed (N chunks)*.
+
+Repeat this for every project.
+
+### Step 5: Link developers to their GitHub accounts
+Conduit can only route a bug to someone if it knows which Cliq user wrote each GitHub commit. There are three ways to link people:
+
+- **Developers link themselves:** a developer types `/link their-github-username`. You get an **Approve / Decline** card in Flux.
+- **You link someone directly:** `/link github-username name@company.com`.
+- **From the Developers card:** type `/link` with nothing after it to see every link, with **Link developer** and **Unlink developer** buttons.
+
+A commit email works in place of a username, for example `/link dev@company.com name@company.com`. This is useful when commits were made with an email that isn't tied to a GitHub account.
+
+Bugs in code written by someone who isn't linked go to the team lead as **Needs an owner**.
+
+### Step 6: Turn on reminders (recommended)
+In `/repo`, click **Reminders**, then **Turn on**. Cliq asks you for a webhook token. Create one in Cliq under **Bots & Tools → Webhook Tokens** and paste it in.
+
+With reminders on, Conduit checks open tickets every 30 minutes:
+- If a developer hasn't acted on a ticket within the reminder interval, Flux reminds them. If they stay silent after the reminder, the ticket moves to the next most likely developer.
+- If a ticket has no owner, the team lead is reminded every interval until they accept it, forward it or close it.
+
+You can turn reminders off again from the same button.
+
+### Day-to-day admin tasks
+| Task | How |
+|---|---|
+| Re-index after big code changes, or switch branch | `/repo` → **Re-index**. Leave the branch blank to keep the current one, and the token blank to keep the current one. |
+| Change a project's team lead | `/repo` → **Team leads** |
+| Remove a project | `/repo` → **Remove repo**. This also deletes its code index and duplicate-detection memory. |
+| See or change developer links | `/link` |
+| Delete data in bulk | `/sweep`: tick what to delete (tickets, repositories, developer links, other administrators), click **Continue**, then confirm with **Sweep now**. Repositories can only be swept together with their tickets. **This cannot be undone.** |
+
+### Troubleshooting
+| What you see | What to do |
+|---|---|
+| Indexer: *Not connected* | Registration with the hosted service failed. Run `/repo` again. If it keeps failing, contact the Conduit team. |
+| Indexer: *Not reachable* | The hosted service is down or starting up. Wait a minute and run `/repo` again. |
+| "The indexer rejected the secret" | Your org's secret is wrong. Contact the Conduit team, or fix it in **Settings** if you host your own indexer. |
+| "GitHub rejected that token" | The token has expired or can't read the repository. Create a new one with Contents: Read-only. |
+| "Couldn't check organization membership" | Re-authorize the `conduitcliq` connection in the extension's settings. |
+| Index column says *Failed* | Click **Re-index**. If it fails again, check the token and the branch. |
+
+---
+
+## 2. Team lead: running your project's tickets
+
+An admin makes you the team lead when they add your project. You are the safety net for your project: any bug that Conduit can't match to a developer comes to you.
+
+### What you receive
+- **"Needs an owner" cards in Flux.** These are bugs where no linked developer matched, or where every developer declined. Each card has these buttons:
+  - **Accept:** take it yourself.
+  - **Forward:** pick a member of your organization to own it, and add a note if you like.
+  - **Need info:** ask the reporter a question. Flux passes the answer back.
+  - **Won't fix:** close it with a reason, which the reporter sees.
+- **Reminders** (if your admin turned them on): Flux reminds you about unowned tickets every interval until someone owns them.
+- **A daily digest:** every weekday morning at 9:30 (Asia/Kolkata time), Flux sends you a summary of your projects' open tickets. If nothing is open, you get no message.
+
+### The My tickets widget
+Open **My tickets** from the Cliq sidebar. As a team lead you see four tabs:
+- **Overview:** your projects' tickets at a glance, including finished ones.
+- **Needs an owner:** tickets waiting for you to assign them.
+- **Assigned to me** and **Reported by me:** the same tabs everyone has.
+
+Click **Open in Flux** on any ticket to get its card with the buttons that fit your role.
+
+### Tips
+- Ask your developers to `/link` their GitHub accounts. The more people are linked, the fewer tickets land on you.
+- When a ticket keeps bouncing between people, **Forward** it to the right person yourself.
+
+---
+
+## 3. Employees: reporting and fixing bugs
+
+Everyone in the organization can report bugs. Developers who are linked to GitHub also receive them.
+
+### Reporting a bug
+There are three ways to report one:
+
+- **Type `/bug`** and fill in the form:
+  - **Project:** pick one from the list.
+  - **Title:** a short summary.
+  - **Description:** the steps to reproduce, what you expected, and what actually happened.
+  - **Severity:** Blocker, High, Medium or Low.
+- **Turn a chat message into a report:** hover over any message, open its menu, and choose **Report as bug**. The form is filled in from the message. The person who wrote the message becomes the reporter, and Flux replies under that message so the team knows it's being tracked.
+- **Use the widget:** click **Report a bug** in the **My tickets** widget.
+
+**What happens next:**
+- You get a **Bug reported** card in your Flux chat with the ticket ID. All updates arrive in Flux, never in the channel where you reported it.
+- **If your report is thin,** Flux asks a few questions. Click **Answer** to reply, or **Route it anyway** to send it without answering.
+- **If someone already reported the same bug,** you get an **Already reported?** card. Click **Join that ticket** to follow the existing one, or **It's a different bug** to file yours separately.
+- **To add screenshots,** click **Add screenshots** on your card, or just send the images to Flux. They are attached to your open report and forwarded to whoever is handling it.
+- **When a developer marks it fixed,** Flux asks you to check. Click **Close ticket** if it works, or **Still broken** if it doesn't. Only the reporter can do this.
+
+### Receiving bugs as a developer
+**Link your GitHub account first:** type `/link your-github-username`. An admin approves it, and Flux lets you know. Type `/link` to see your links, and `/link remove username` to remove one.
+
+When a bug in your code comes in, Flux sends you a **New bug for you** card. It shows the report and who worked on the code. Its buttons are:
+
+| Button | What it does |
+|---|---|
+| **Accept** | Takes the ticket. It becomes *In progress* and the reporter is told. |
+| **Not mine** | Passes the ticket to the next most likely developer, or to the team lead if nobody is left. |
+| **Forward** | Hands the ticket to a specific colleague, with an optional comment. |
+| **Need info** | Asks the reporter a question through Flux. |
+| **Won't fix** | Closes the ticket with a reason, which the reporter sees. |
+
+After you accept a ticket, you get two buttons:
+- **Mark fixed:** use this when the fix is in. The reporter is asked to confirm.
+- **Need info:** ask the reporter something.
+
+If the reporter clicks **Still broken**, the ticket comes back to you.
+
+**Reminders:** if you don't act on a ticket within the reminder interval, Flux reminds you once. If you stay silent after that, the ticket moves to the next developer.
+
+**My tickets widget:** the **Assigned to me** tab lists your open tickets, and **Reported by me** lists the bugs you filed.
+
+### Ticket statuses
+| Status | Meaning |
+|---|---|
+| Open | Filed and sent to someone, not accepted yet |
+| In progress | A developer accepted it |
+| Needs info | Waiting for the reporter to answer a question |
+| Fixed | Marked fixed, waiting for the reporter to confirm |
+| Closed | The reporter confirmed the fix |
+| Won't fix | Closed without a fix, with a reason |
+| Draft | Not routed yet: waiting for the reporter's answers or a duplicate check |
+| Merged | A duplicate that joined another ticket |
+
+### Command reference
+| Command | Who | What it does |
+|---|---|---|
+| `/bug` | Everyone | Report a bug |
+| `/link` | Everyone | See your GitHub links. Admins see everyone's. |
+| `/link username` | Everyone | Link a GitHub account to yourself. Non-admins need approval. |
+| `/link username email` | Admins | Link a GitHub account to someone else |
+| `/link remove username` | Everyone | Remove a link. Non-admins can only remove their own. |
+| `/repo` | Admins | Projects, settings, team leads, reminders |
+| `/sweep` | Admins | Bulk-delete tickets, repositories, links or admins |
+
+---
+
+## For developers of Conduit
+
+The Deluge source lives in `handlers/`, numbered to match the component table in `CLAUDE.md`. The filename says which component each file is pasted into:
+
+| Folder | Files |
+|---|---|
+| `functions/` | 01–09, 20, 21 |
+| `commands/` | 10 `/repo`, 11 `/bug`, 12 `/link`, 19 `/sweep` |
+| `message-actions/` | 13 Report as bug |
+| `widgets/` | 14, 15 My tickets |
+| `schedulers/` | 16 `conduitdigest` |
+| `bot/` | 17 Flux |
+| `incoming-webhook/` | 18 |
+
+**Placeholders.** Fill these in inside Cliq after pasting. Never commit the real values.
 - `01` line 223: `PASTE_APP_KEY` (Marketplace incoming-webhook app key)
 - `10` line 88: `PASTE_REGISTER_KEY`
 - `17` line 8: `PASTE_APP_KEY` (extension app key)
+
+The extension also needs the `conduittickets` and `conduitroutes` databases, and the `conduitcliq`, `conduitdata` and `conduitmsg` connections. `CLAUDE.md` lists their fields and scopes. The published bot's unique name is `flux`. In the sandbox it's `conduitflux`, so Flux cards fail in the sandbox.
 
 The Python indexer (Catalyst AppSail) is not in this repo yet.
