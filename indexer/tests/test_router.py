@@ -176,7 +176,7 @@ class RouteHelpers(support.TestCase):
         req = {"repo": "acme/app", "namespace": "acme", "token": "tok", "title": "Login fails",
                "description": "Error after submit", "severity": "high", "people": people or {}, "ref": ref}
 
-        def fake_blame(owner, repo, token, path, start, end, ref=None):
+        def fake_blame(owner, repo, token, path, start, end, ref=None, timeout=None):
             value = blames.get(path, {})
             if isinstance(value, Exception):
                 raise value

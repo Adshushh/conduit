@@ -18,6 +18,7 @@ Conduit routing: decide which code a bug is about and who should own it.
 """
 import fnmatch
 import json
+import os
 import re
 import threading
 import time
@@ -50,6 +51,12 @@ NOREPLY_RE = re.compile(r"^(?:\d+\+)?([a-z0-9-]+)@users\.noreply\.github\.com$")
 # keep the whole /route call inside the time Cliq waits for an answer
 QUICKML_TIMEOUT = 12
 LLM_TIMEOUT = 10
+# the whole /route call must answer before Cliq stops waiting for the form, so every
+# step only gets the time left; the AI is skipped rather than blame, which routing needs
+ROUTE_BUDGET = float(os.environ.get("ROUTE_BUDGET", "20") or 20)
+BLAME_RESERVE = 6
+MIN_AI_SECONDS = 4
+MIN_STEP_SECONDS = 3
 # "where" confidence for each level the AI can give
 CODE_CONFIDENCE = {"high": 90, "medium": 65, "low": 35}
 NO_AI_CONFIDENCE = 65
@@ -64,6 +71,14 @@ THIN_LINES = 5
 THIN_CAP = 50
 
 
+def clock():
+    return time.monotonic()
+
+
+def time_left(deadline):
+    return float("inf") if deadline is None else deadline - clock()
+
+
 class RouteError(Exception):
     pass
 
@@ -74,13 +89,13 @@ class BranchMissing(RouteError):
 
 # ---------------------------------------------------------------- search
 
-def search_chunks(host, api_key, namespace, text, top_k=8):
+def search_chunks(host, api_key, namespace, text, top_k=8, timeout=15):
     body = {
         "query": {"inputs": {"text": text}, "top_k": top_k},
         "fields": ["path", "lines", index_repo.TEXT_FIELD],
     }
     resp = requests.post(f"https://{host}/records/namespaces/{namespace}/search",
-                         headers=index_repo.pinecone_headers(api_key), json=body, timeout=15)
+                         headers=index_repo.pinecone_headers(api_key), json=body, timeout=timeout)
     if resp.status_code != 200:
         raise RouteError(f"code search failed (Pinecone said {resp.status_code})")
     hits = []
@@ -95,7 +110,7 @@ def search_chunks(host, api_key, namespace, text, top_k=8):
 
 # ---------------------------------------------------------------- LLM
 
-def llm_triage(llm, title, description, severity, hits, ask_questions):
+def llm_triage(llm, title, description, severity, hits, ask_questions, deadline=None):
     """Return {"ranked": [hit indexes], "note": str, "questions": [str],
     "code_level": "high"|"medium"|"low"|"", "code_reason": str}, {"error": str}, or None."""
     if not (llm and (llm.get("key") or quickml.configured(llm.get("quickml"))) and hits):
@@ -127,22 +142,32 @@ def llm_triage(llm, title, description, severity, hits, ask_questions):
         '{"ranked": [0, 2], "note": "...", "questions": [], "confidence": "medium", "confidence_reason": "..."}'
     )
     data, model, problems = None, "", []
+
+    def ai_seconds(limit):
+        """Seconds the next AI call may take, keeping enough back for blame; 0 when too few."""
+        left = time_left(deadline) - BLAME_RESERVE
+        return min(limit, left) if left >= MIN_AI_SECONDS else 0
+
+    if not ai_seconds(QUICKML_TIMEOUT):
+        return {"error": "AI skipped to answer in time"}
     # Zoho's own model first (Catalyst QuickML), then the OpenAI-compatible fallback (Groq)
     if quickml.configured(llm.get("quickml")):
         try:
-            data = parse_json(quickml.generate(llm["quickml"], prompt, timeout=QUICKML_TIMEOUT))
+            data = parse_json(quickml.generate(llm["quickml"], prompt, timeout=ai_seconds(QUICKML_TIMEOUT)))
             model = llm["quickml"].get("label") or "QuickML"
         except (quickml.QuickMLError, requests.RequestException, ValueError, TypeError) as err:
             problems.append(str(err) if isinstance(err, quickml.QuickMLError) else "QuickML call failed")
             data = None
-    if not isinstance(data, dict) and llm.get("key"):
+    if not isinstance(data, dict) and llm.get("key") and not ai_seconds(LLM_TIMEOUT):
+        problems.append("no time left for the fallback AI")
+    elif not isinstance(data, dict) and llm.get("key"):
         try:
             resp = requests.post(
                 llm["base"].rstrip("/") + "/chat/completions",
                 headers={"Authorization": f"Bearer {llm['key']}", "Content-Type": "application/json",
                          "User-Agent": "conduit-indexer/1.0"},
                 json=chat_body(llm, prompt),
-                timeout=LLM_TIMEOUT)
+                timeout=ai_seconds(LLM_TIMEOUT))
             if resp.status_code != 200:
                 problems.append(f"AI call failed ({resp.status_code})")
             else:
@@ -226,7 +251,7 @@ def is_bot(name, email, login):
     return "[bot]" in joined or "dependabot" in joined or "github-actions" in joined
 
 
-def blame_file(owner, repo, token, path, start, end, ref=None):
+def blame_file(owner, repo, token, path, start, end, ref=None, timeout=12):
     """Return {author_key: {"lines": n, "name", "email", "login"}} for lines start..end.
     Uses the repository's default branch, or `ref` when a branch was chosen."""
     headers = {"Content-Type": "application/json"}
@@ -237,7 +262,7 @@ def blame_file(owner, repo, token, path, start, end, ref=None):
     if ref:
         query, field = BLAME_QUERY_REF, "ref"
         variables["ref"] = ref if ref.startswith("refs/") else f"refs/heads/{ref}"
-    resp = requests.post(GITHUB_GRAPHQL, headers=headers, timeout=12, json={
+    resp = requests.post(GITHUB_GRAPHQL, headers=headers, timeout=timeout, json={
         "query": query, "variables": variables})
     if resp.status_code == 401:
         raise RouteError("GitHub blame failed (401): the project token was rejected")
@@ -336,7 +361,7 @@ def owners_for(rules, path):
     return found
 
 
-def fetch_codeowners(repo_full, token, ref=None):
+def fetch_codeowners(repo_full, token, ref=None, timeout=6):
     """(source path, rules) from the repo, cached for a while; ("", []) when there is none."""
     cache_key = (repo_full, ref or "")
     with _codeowners_lock:
@@ -350,7 +375,7 @@ def fetch_codeowners(repo_full, token, ref=None):
     for path in CODEOWNERS_PATHS:
         try:
             resp = requests.get(f"https://api.github.com/repos/{repo_full}/contents/{path}",
-                                headers=headers, params={"ref": ref} if ref else None, timeout=6)
+                                headers=headers, params={"ref": ref} if ref else None, timeout=timeout)
         except requests.RequestException:
             return "", []          # try again next time instead of caching a network failure
         if resp.status_code == 200:
@@ -436,20 +461,22 @@ def route(req, host, pinecone_key, llm=None):
     text = f"{req.get('title', '')}. {req.get('description', '')}"
     warnings = []
 
-    started = time.monotonic()
-    hits = search_chunks(host, pinecone_key, req["namespace"], text)
+    started = clock()
+    deadline = started + ROUTE_BUDGET
+    hits = search_chunks(host, pinecone_key, req["namespace"], text, timeout=min(15, ROUTE_BUDGET))
     if not hits:
         raise RouteError(f"no matching code; has namespace {req['namespace']} been indexed?")
-    searched = time.monotonic()
+    searched = clock()
 
     ai = llm_triage(llm, req.get("title", ""), req.get("description", ""), req.get("severity", ""),
-                    hits, bool(req.get("ask_questions")))
+                    hits, bool(req.get("ask_questions")), deadline)
     ranked, note, questions, ai_used = [], "", [], False
     if ai and "error" in ai:
         warnings.append(ai["error"] + "; used the search order instead")
     elif ai:
         ranked, note, questions, ai_used = ai["ranked"], ai["note"], ai["questions"], True
-    triaged = time.monotonic()
+    triaged = clock()
+    blame_seconds = max(MIN_STEP_SECONDS, min(12, time_left(deadline) - 1))
 
     files = pick_files(hits, ranked)
     branch_missing = []
@@ -459,16 +486,18 @@ def route(req, host, pinecone_key, llm=None):
         start, end = (int(x) for x in hit["lines"].split("-"))
         try:
             try:
-                return index, blame_file(owner, repo, token, hit["path"], start, end, ref or None), None
+                return index, blame_file(owner, repo, token, hit["path"], start, end, ref or None,
+                                         blame_seconds), None
             except BranchMissing as err:
                 branch_missing.append(str(err))
-                return index, blame_file(owner, repo, token, hit["path"], start, end, None), None
+                return index, blame_file(owner, repo, token, hit["path"], start, end, None,
+                                         blame_seconds), None
         except (RouteError, requests.RequestException, ValueError) as err:
             return index, {}, str(err)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(blame_one, enumerate(files)))
-    blamed = time.monotonic()
+    blamed = clock()
     if branch_missing:
         warnings.append(f"{branch_missing[0]}; used the default branch for blame")
 
@@ -494,7 +523,8 @@ def route(req, host, pinecone_key, llm=None):
                             "authors": authors, "error": error or ""})
 
     # CODEOWNERS: a bonus for the declared owners of each picked file
-    owners_source, owner_rules = fetch_codeowners(repo_full, token, ref or None)
+    owners_source, owner_rules = fetch_codeowners(repo_full, token, ref or None,
+                                                  max(2, min(6, time_left(deadline))))
     owners_by_file = {}
     for index, hit in enumerate(files):
         declared = owners_for(owner_rules, hit["path"]) if owner_rules else []
@@ -539,7 +569,7 @@ def route(req, host, pinecone_key, llm=None):
             "ranked": ranked,
             "codeowners": {"source": owners_source, "files": owners_by_file},
             "files": debug_files,
-            "seconds": {"search": round(searched - started, 2), "ai": round(triaged - searched, 2),
+            "seconds": {"budget": ROUTE_BUDGET, "search": round(searched - started, 2), "ai": round(triaged - searched, 2),
                         "blame": round(blamed - triaged, 2), "total": round(blamed - started, 2)},
         },
     }

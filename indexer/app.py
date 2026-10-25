@@ -53,6 +53,8 @@ Environment variables
                         GitHub webhooks it creates; by default taken from the request.
     REINDEX_DELAY       optional. Seconds to wait after the last push before updating
                         the index, default 120, so a burst of pushes updates it once.
+    ROUTE_BUDGET        optional. Seconds /route may take in total, default 20, so /bug
+                        answers before Cliq gives up; the AI is skipped first.
     DUP_THRESHOLD       optional. How similar a new bug must be to an open ticket
                         to count as a duplicate, default 0.87
 
