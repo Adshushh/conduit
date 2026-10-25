@@ -76,6 +76,43 @@ if(key.startsWith("linkok~") || key.startsWith("linkno~"))
 	rows = List();
 	rows.add({"GitHub user":github});
 	rows.add({"Cliq user":requester});
+	// every admin gets this card: whoever decides first wins, the rest see the decision
+	reqId = "";
+	if(reqParts.size() > 3)
+	{
+		reqId = reqParts.get(3);
+	}
+	decisions = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("linkdecisions");
+		if(p != null && p.get("linkdecisions") != null)
+		{
+			decisions = p.get("linkdecisions").toMap();
+		}
+	}
+	catch (err)
+	{
+		decisions = Map();
+	}
+	decisionKey = githubLower + "~" + requester + "~" + reqId;
+	pastDecision = ifnull(decisions.get(decisionKey),"").toString();
+	if(pastDecision != "")
+	{
+		rows.add({"Status":pastDecision});
+		return {"type":"message_edit","text":"This request was already handled.","card":{"title":"Link request","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
+	}
+	// keep the list small: forget decisions older than 30 days
+	freshDecisions = Map();
+	for each dk in decisions.keys()
+	{
+		dkParts = dk.toList("~");
+		dkTime = dkParts.get(dkParts.size() - 1);
+		if(dkTime.matches("[0-9]{10,14}") && zoho.currenttime.toLong() - dkTime.toLong() < 2592000000)
+		{
+			freshDecisions.put(dk,decisions.get(dk));
+		}
+	}
 	if(current == requester)
 	{
 		// another admin got here first
@@ -85,6 +122,8 @@ if(key.startsWith("linkok~") || key.startsWith("linkno~"))
 	if(reqParts.get(0) == "linkno")
 	{
 		rows.add({"Status":"Declined by " + user.get("first_name")});
+		freshDecisions.put(decisionKey,"Declined by " + user.get("first_name"));
+		zoho.cliq.extension.setProperties({"linkdecisions":freshDecisions.toString()});
 		try
 		{
 			zoho.cliq.postToBot("flux",{"text":"Your request to link *" + github + "* wasn't approved. Ask a Conduit admin if you think it should be.","userids":requester});
@@ -106,6 +145,8 @@ if(key.startsWith("linkok~") || key.startsWith("linkno~"))
 		rows.add({"Previously":current});
 	}
 	rows.add({"Status":"Approved by " + user.get("first_name")});
+	freshDecisions.put(decisionKey,"Approved by " + user.get("first_name"));
+	zoho.cliq.extension.setProperties({"linkdecisions":freshDecisions.toString()});
 	try
 	{
 		zoho.cliq.postToBot("flux",{"text":"✅ *" + github + "* is now linked to you. Bugs in code by this account will be routed to you.","userids":requester});

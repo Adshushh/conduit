@@ -922,9 +922,42 @@ else if(formName == "ticketnote")
 		tcLeadSlides.add(tcLeadTable);
 	}
 	cardInfo = tcText;
+	statusWords = status.toLowerCase();
+	if(status == "Needs info")
+	{
+		statusWords = "waiting for the reporter's answer";
+	}
+	if(status == "Fixed")
+	{
+		statusWords = "marked fixed and waiting for the reporter";
+	}
+	if(status == "Won't fix")
+	{
+		statusWords = "closed as won't fix";
+	}
 	if(status == "Closed" || status == "Won't fix")
 	{
-		return {"type":"form_error","text":label + " is already " + status.toLowerCase() + "."};
+		return {"type":"form_error","text":label + " is already " + statusWords + "."};
+	}
+	if(status == "Merged")
+	{
+		return {"type":"form_error","text":ticketId + " was merged into another ticket."};
+	}
+	// the form may have been open a while: make sure the ticket still fits this action
+	if(op == "wontfix" || op == "forward" || op == "needinfo")
+	{
+		if(assignee != me && assignee != "unassigned")
+		{
+			return {"type":"form_error","text":label + " is now with " + assignee + ", so only they can do this."};
+		}
+		if(status != "Open" && status != "In progress")
+		{
+			return {"type":"form_error","text":label + " is " + statusWords + " now, so this can't be done."};
+		}
+	}
+	if(op == "answer" && status != "Needs info")
+	{
+		return {"type":"form_error","text":label + " isn't waiting for answers any more."};
 	}
 
 	if(op == "wontfix")

@@ -309,9 +309,26 @@ if(tcOwnerDev.size() > 0)
 }
 cardInfo = tcText;
 
+statusWords = status.toLowerCase();
+if(status == "Needs info")
+{
+	statusWords = "waiting for the reporter's answer";
+}
+if(status == "Fixed")
+{
+	statusWords = "marked fixed and waiting for the reporter";
+}
+if(status == "Won't fix")
+{
+	statusWords = "closed as won't fix";
+}
 if(status == "Closed" || status == "Won't fix")
 {
-	return {"text":label + " is already " + status.toLowerCase() + "."};
+	return {"text":label + " is already " + statusWords + "."};
+}
+if(status == "Merged")
+{
+	return {"text":ticketId + " was merged into another ticket, so this card no longer applies."};
 }
 
 // ---- Assign to: the team lead picks the owner of a low-confidence bug ----
@@ -447,9 +464,13 @@ if(op == "attach")
 }
 else if(op == "accept")
 {
+	if(status == "In progress" && isOwner)
+	{
+		return {"text":"You already accepted " + label + "."};
+	}
 	if(status != "Open")
 	{
-		return {"text":label + " is " + status.toLowerCase() + ", so it can't be accepted now."};
+		return {"text":label + " is " + statusWords + ", so it can't be accepted now."};
 	}
 	if(!isOwner && !unassigned)
 	{
@@ -505,6 +526,11 @@ else if(op == "accept")
 }
 else if(op == "notmine")
 {
+	passedOn = declined.toLowerCase().toList(",");
+	if(passedOn.contains(me))
+	{
+		return {"text":"You already passed " + label + " on."};
+	}
 	if(unassigned)
 	{
 		return {"text":"Nobody owns " + label + " yet, so there's no one to pass it back from. Accept it, forward it to a developer, or close it as won't fix."};
@@ -515,7 +541,7 @@ else if(op == "notmine")
 	}
 	if(status != "Open" && status != "In progress")
 	{
-		return {"text":label + " is " + status.toLowerCase() + "."};
+		return {"text":label + " is " + statusWords + ", so this can't be done now."};
 	}
 	declined = declined + "," + me;
 	newAssignee = "";
@@ -641,7 +667,7 @@ else if(op == "wontfix" || op == "forward" || op == "needinfo")
 	}
 	if(status != "Open" && status != "In progress")
 	{
-		return {"text":label + " is " + status.toLowerCase() + "."};
+		return {"text":label + " is " + statusWords + ", so this can't be done now."};
 	}
 	// remember which card opened the form, so the form can update that card afterwards
 	msgRef = "";
@@ -679,9 +705,13 @@ else if(op == "wontfix" || op == "forward" || op == "needinfo")
 }
 else if(op == "fixed")
 {
+	if(status == "Fixed" && isOwner)
+	{
+		return {"text":"You already marked " + label + " fixed. It's waiting for the reporter to confirm."};
+	}
 	if(status != "In progress")
 	{
-		return {"text":label + " is " + status.toLowerCase() + ", not in progress."};
+		return {"text":label + " is " + statusWords + ", so it can't be marked fixed now."};
 	}
 	if(!isOwner)
 	{
@@ -736,9 +766,13 @@ else if(op == "fixed")
 }
 else if(op == "close" || op == "broken")
 {
+	if(op == "broken" && status == "In progress" && me == reporter)
+	{
+		return {"text":"You already said " + label + " is still broken. It's back with " + assignee + "."};
+	}
 	if(status != "Fixed")
 	{
-		return {"text":label + " is " + status.toLowerCase() + ", not waiting for verification."};
+		return {"text":label + " is " + statusWords + ", so there's nothing to confirm yet."};
 	}
 	if(me != reporter)
 	{
@@ -819,7 +853,11 @@ else if(op == "answer" || op == "skip")
 {
 	if(status != "Needs info")
 	{
-		return {"text":label + " isn't waiting for answers."};
+		if(op == "skip")
+		{
+			return {"text":label + " was already sent to the team."};
+		}
+		return {"text":label + " isn't waiting for answers any more."};
 	}
 	if(me != reporter)
 	{

@@ -186,8 +186,10 @@ if(!isAdmin)
 		reqRows.add({"Currently linked to":current});
 	}
 	reqButtons = List();
-	reqButtons.add({"label":"Approve","type":"+","key":"linkok~" + github + "~" + me,"action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
-	reqButtons.add({"label":"Decline","type":"-","key":"linkno~" + github + "~" + me,"action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+	// each request has its own id, so a decision on it is remembered even if it is asked again later
+	reqId = zoho.currenttime.toLong().toString();
+	reqButtons.add({"label":"Approve","type":"+","key":"linkok~" + github + "~" + me + "~" + reqId,"action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+	reqButtons.add({"label":"Decline","type":"-","key":"linkno~" + github + "~" + me + "~" + reqId,"action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 	reqText = user.get("first_name") + " wants bugs in this GitHub account's code routed to them.";
 	if(current != "")
 	{
