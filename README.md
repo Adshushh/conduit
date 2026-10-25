@@ -223,7 +223,7 @@ The extension also needs the `conduittickets` and `conduitroutes` databases, and
 The Python indexer lives in `indexer/`. Its Python libraries are not committed; they are installed at deploy time from `indexer/requirements.txt`.
 
 Every push to `main` that changes `indexer/` runs [`.github/workflows/deploy-indexer.yml`](.github/workflows/deploy-indexer.yml). The workflow:
-1. installs the libraries for Python 3.9 next to the code (the same layout as the old zip),
+1. installs the libraries for Python 3.9 next to the code (the same layout as the old zip). The runner has no Python 3.9, so Python 3.12 does this with pip cross-platform options,
 2. runs `indexer/ci/smoke_test.py`, which checks the app imports and that `/`, `/privacy`, `/terms` and `/flux.png` answer,
 3. deploys to Catalyst AppSail (development environment) with `catalyst deploy appsail`,
 4. checks that the live service reports `"ok": true`.

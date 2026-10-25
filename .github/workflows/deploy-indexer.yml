@@ -23,14 +23,15 @@ jobs:
       APPSAIL_NAME: ${{ vars.CATALYST_APPSAIL_NAME || 'conduit-indexer' }}
       CATALYST_DC: ${{ vars.CATALYST_DC || 'us' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      # AppSail runs Python 3.9, so the dependencies are built for 3.9 too
-      - uses: actions/setup-python@v5
+      # the runner has no Python 3.9 any more, so a newer Python builds the
+      # libraries for 3.9 (what AppSail runs) with pip cross-platform options
+      - uses: actions/setup-python@v6
         with:
-          python-version: "3.9"
+          python-version: "3.12"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
 
@@ -39,7 +40,9 @@ jobs:
           mkdir build
           cp -r indexer/. build/
           python -m pip install --upgrade pip
-          python -m pip install --target build -r indexer/requirements.txt
+          python -m pip install --target build -r indexer/requirements.txt \
+            --python-version 3.9 --implementation cp \
+            --platform manylinux2014_x86_64 --only-binary=:all:
 
       - name: Smoke test
         working-directory: build
