@@ -15,6 +15,21 @@ class AppTest(support.TestCase):
         self.client = app_module.app.test_client()
         app_module.jobs.clear()
         self.addCleanup(app_module.jobs.clear)
+        # the repo registry lives in Pinecone and webhooks on GitHub: keep both in memory
+        self.store = {}
+        repos = app_module.repos
+        fakes = [
+            mock.patch.object(repos, "load", side_effect=lambda h, k, sec, key: dict(self.store[key]) if key in self.store else None),
+            mock.patch.object(repos, "save", side_effect=lambda h, k, sec, key, data: self.store.__setitem__(key, dict(data))),
+            mock.patch.object(repos, "remove", side_effect=lambda h, k, key: self.store.pop(key, None)),
+            mock.patch.object(repos, "create_hook", return_value=(77, "")),
+            mock.patch.object(repos, "delete_hook"),
+            mock.patch.object(app_module.index_repo, "clear_namespace", return_value=True),
+        ]
+        self.fake = {}
+        for f in fakes:
+            self.fake[f.attribute] = f.start()
+            self.addCleanup(f.stop)
         self.org_secret = self.register()
 
     def register(self):
@@ -171,6 +186,7 @@ class IndexEndpointTest(AppTest):
         status = self.client.get("/status?namespace=shop", headers=self.headers()).get_json()
         self.assertEqual(status["state"], "ready")
         self.assertEqual(status["chunks"], 12)
+        self.assertEqual(status["auto_update"]["state"], "on")
 
     def test_second_index_while_running_is_refused(self):
         self.app.jobs[f"{self.tenant()}-shop"] = {"state": "running", "stage": "download", "done": 0,
@@ -198,13 +214,17 @@ class IndexEndpointTest(AppTest):
             status = self.client.get("/status?namespace=shop", headers=self.headers()).get_json()
         self.assertEqual(status["state"], "missing")
 
-    def test_forget_deletes_code_and_tickets(self):
-        with mock.patch.object(self.app.index_repo, "clear_namespace", return_value=True) as clear_code, \
-                mock.patch.object(self.app.tickets, "forget", return_value=True) as forget:
+    def test_forget_deletes_code_tickets_webhook_and_settings(self):
+        rkey = self.app.repos.repo_key(self.tenant(), "shop")
+        self.store[rkey] = {"repo": "acme/shop", "token": "tok", "hook_id": 77, "slot": "b"}
+        with mock.patch.object(self.app.tickets, "forget", return_value=True) as forget:
             resp = self.client.post("/forget", json={"namespace": "shop"}, headers=self.headers())
         self.assertEqual(resp.get_json(), {"namespace": "shop", "deleted": True})
-        self.assertEqual(clear_code.call_args.args[2], f"{self.tenant()}-shop")
+        cleared = [c.args[2] for c in self.fake["clear_namespace"].call_args_list]
+        self.assertEqual(cleared, [f"{self.tenant()}-shop", f"{self.tenant()}-shop--b"])
         self.assertEqual(forget.call_args.args[2], f"{self.tenant()}-shop")
+        self.fake["delete_hook"].assert_called_once_with("acme/shop", "tok", 77)
+        self.assertNotIn(rkey, self.store)
 
 
 class RemindersTest(AppTest):

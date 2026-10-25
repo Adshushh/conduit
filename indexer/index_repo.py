@@ -138,11 +138,16 @@ def should_skip(parts):
     return extension not in CODE_EXTENSIONS
 
 
+def file_id(path):
+    """Every chunk id of a file starts with this, so one file's chunks can be found and replaced."""
+    return hashlib.sha1(path.encode()).hexdigest()[:12]
+
+
 def chunk_file(path, text):
     """Split one file into overlapping line-based chunks."""
     lines = text.splitlines()
     step = CHUNK_LINES - CHUNK_OVERLAP
-    file_id = hashlib.sha1(path.encode()).hexdigest()[:12]
+    file_id_ = file_id(path)
     start = 0
     number = 0
     while start < len(lines):
@@ -152,7 +157,7 @@ def chunk_file(path, text):
             # the path goes into the text so file and folder names help matching
             chunk_text = f"File: {path}\n{body}"[:CHUNK_MAX_CHARS]
             yield {
-                "_id": f"{file_id}-{number}",
+                "_id": f"{file_id_}-{number}",
                 TEXT_FIELD: chunk_text,
                 "path": path,
                 "start_line": start + 1,
@@ -190,6 +195,78 @@ def upsert(host, api_key, namespace, records, progress=None):
             raise IndexerError("Pinecone kept rejecting the upload; try again in a few minutes.")
         if progress:
             progress(min(i + BATCH_SIZE, len(records)), len(records))
+
+
+def delete_file_chunks(host, api_key, namespace, path):
+    """Remove every chunk of one file from a namespace. Returns how many were removed."""
+    headers = pinecone_headers(api_key)
+    ids, token = [], None
+    while True:
+        params = {"namespace": namespace, "prefix": file_id(path) + "-", "limit": 100}
+        if token:
+            params["paginationToken"] = token
+        resp = requests.get(f"https://{host}/vectors/list", headers=headers, params=params, timeout=30)
+        if resp.status_code == 404:
+            return 0
+        if resp.status_code != 200:
+            raise IndexerError(f"Pinecone list failed {resp.status_code}")
+        body = resp.json()
+        ids += [v["id"] for v in body.get("vectors", []) if v.get("id")]
+        token = (body.get("pagination") or {}).get("next")
+        if not token:
+            break
+    for start in range(0, len(ids), 1000):
+        resp = requests.post(f"https://{host}/vectors/delete", headers=headers, timeout=30,
+                             json={"ids": ids[start:start + 1000], "namespace": namespace})
+        if resp.status_code not in (200, 202, 404):
+            raise IndexerError(f"Pinecone delete failed {resp.status_code}")
+    return len(ids)
+
+
+def fetch_file(repo, token, path, ref=None):
+    """One file's text from GitHub, or None when it is gone, binary, too big or not text."""
+    headers = {"Accept": "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    resp = requests.get(f"https://api.github.com/repos/{repo}/contents/{path}", headers=headers,
+                        params={"ref": ref} if ref else None, timeout=60)
+    if resp.status_code == 404:
+        return None
+    if resp.status_code == 401:
+        raise IndexerError("GitHub rejected the token.")
+    if resp.status_code != 200:
+        raise IndexerError(f"GitHub error {resp.status_code} for {path}.")
+    raw = resp.content
+    if len(raw) > MAX_FILE_BYTES or b"\x00" in raw:
+        return None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return text if text.strip() else None
+
+
+def update_files(host, api_key, namespace, repo, token, ref, changed, removed):
+    """Re-index only the files a push touched. Returns (files updated, files removed, chunks)."""
+    updated = gone = chunks = 0
+    for path in sorted(set(removed) - set(changed)):
+        delete_file_chunks(host, api_key, namespace, path)
+        gone += 1
+    for path in sorted(set(changed)):
+        parts = path.split("/")
+        delete_file_chunks(host, api_key, namespace, path)
+        if should_skip(parts):
+            continue
+        text = fetch_file(repo, token, path, ref)
+        if text is None:
+            gone += 1
+            continue
+        records = list(chunk_file(path, text))
+        if records:
+            upsert(host, api_key, namespace, records)
+            chunks += len(records)
+        updated += 1
+    return updated, gone, chunks
 
 
 def namespace_count(host, api_key, namespace):

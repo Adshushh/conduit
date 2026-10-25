@@ -9,6 +9,8 @@ A small web service that does Conduit's heavy lifting:
                   open tickets as searchable text, to catch duplicate reports
     POST /register
                   give a newly installed org its own secret
+    POST /github/<key>
+                  GitHub push webhook: re-index only the files a push changed
     POST /reminders/connect, /reminders/disconnect
                   an org hands over (or withdraws) an extension token so the
                   indexer can tick its copy of Conduit for reminders
@@ -47,6 +49,10 @@ Environment variables
     ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN
                         a Zoho Self Client with scope QuickML.deployment.READ
     ZOHO_ACCOUNTS_URL   optional. Default https://accounts.zoho.com
+    CONDUIT_PUBLIC_URL  optional. This service's public https address, used for the
+                        GitHub webhooks it creates; by default taken from the request.
+    REINDEX_DELAY       optional. Seconds to wait after the last push before updating
+                        the index, default 120, so a burst of pushes updates it once.
     DUP_THRESHOLD       optional. How similar a new bug must be to an open ticket
                         to count as a duplicate, default 0.87
 
@@ -69,6 +75,7 @@ from flask import Flask, jsonify, request, send_from_directory
 import index_repo
 import quickml
 import registry
+import repos
 import router
 import tickets
 
@@ -101,10 +108,13 @@ LLM = {
     },
 }
 
+PUBLIC_URL = os.environ.get("CONDUIT_PUBLIC_URL", "").rstrip("/")
+REINDEX_DELAY = float(os.environ.get("REINDEX_DELAY", "120") or 120)
 DUP_THRESHOLD = float(os.environ.get("DUP_THRESHOLD", tickets.DEFAULT_THRESHOLD) or tickets.DEFAULT_THRESHOLD)
 
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-NAMESPACE_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
+# a project may not end in --b: that name is its second index slot (see repos.py)
+NAMESPACE_RE = re.compile(r"^(?!.*--b$)[a-z0-9_-]{1,64}$")
 TOKEN_RE = re.compile(r"^cdt_(o[a-z0-9]{9})_([a-f0-9]{32})$")
 ENDPOINT_RE = re.compile(r"^https://([a-z.]+)/api/v2/applications/\d+/incoming\?appkey=[A-Za-z0-9+/=_%-]+$")
 # Cliq data centres; an org's token only works on its own one
@@ -113,6 +123,8 @@ CLIQ_HOSTS = ["cliq.zoho.com", "cliq.zoho.in", "cliq.zoho.eu", "cliq.zoho.com.au
 
 jobs = {}             # namespace -> job dict
 jobs_lock = threading.Lock()
+pending = {}          # repo key -> files waiting for the push delay to pass
+pending_lock = threading.Lock()
 host_cache = {}       # index name -> host
 
 
@@ -186,6 +198,9 @@ def summary(job):
             pct = int(100 * job["done"] / job["total"])
             return f"indexing, {pct}% ({job['done']}/{job['total']} chunks)"
         return "indexing, downloading the repo"
+    if state == "ready" and job.get("kind") == "update":
+        return (f"updated {job['files']} changed files after a push, "
+                f"finished {stamp(job['finished'])}")
     if state == "ready":
         return (f"indexed, {job['chunks']} chunks from {job['files']} files, "
                 f"finished {stamp(job['finished'])}")
@@ -204,17 +219,29 @@ def public(job, namespace):
     }
 
 
-def worker(key, namespace, repo, token, ref, email):
-    """key is where the data goes in Pinecone; namespace is the name the org knows."""
+def worker(key, namespace, repo, token, ref, email, rkey=None):
+    """key is the project's data in Pinecone; namespace is the name the org knows.
+
+    The new index is built in the project's other slot while /route keeps using the
+    active one, then the project switches over and the old slot is cleared.
+    """
     job = jobs[key]
 
     def progress(stage, done, total):
         job["stage"], job["done"], job["total"] = stage, done, total
 
     try:
+        record = (repos.load(get_host(), PINECONE_KEY, SECRET, rkey) if rkey else None) or {}
+        active = record.get("slot", "a")
+        target = repos.other_slot(active)
         files, chunks, host = index_repo.run_index(
-            repo, key, token, PINECONE_KEY, INDEX_NAME, ref, progress)
+            repo, repos.physical(key, target), token, PINECONE_KEY, INDEX_NAME, ref, progress)
         host_cache[INDEX_NAME] = host
+        if rkey:
+            record = repos.load(host, PINECONE_KEY, SECRET, rkey) or record
+            record.update(slot=target, indexed_at=int(time.time()))
+            repos.save(host, PINECONE_KEY, SECRET, rkey, record)
+            index_repo.clear_namespace(host, PINECONE_KEY, repos.physical(key, active))
         job.update(state="ready", files=files, chunks=chunks, finished=now())
         notify(email, f"✅ Indexing finished for *{namespace}* ({repo}): "
                       f"{chunks} chunks from {files} files. /bug can now search it.")
@@ -269,15 +296,145 @@ def start_index():
         return jsonify({"error": "namespace must be lowercase letters, digits, - or _"}), 400
     key = scoped(tenant, namespace)
 
+    rkey = repos.repo_key(tenant, namespace)
+
     with jobs_lock:
         current = jobs.get(key)
         if current and current["state"] == "running":
             return jsonify(public(current, namespace)), 409
         jobs[key] = {"state": "running", "stage": "download", "done": 0, "total": 0,
                      "repo": repo, "started": now()}
-    threading.Thread(target=worker, args=(key, namespace, repo, token, ref, email),
+    try:
+        auto = remember_repo(rkey, tenant, namespace, repo, token, ref)
+    except (index_repo.IndexerError, requests.RequestException) as err:
+        auto = {"state": "off", "reason": f"could not save the repo settings: {err.__class__.__name__}"}
+        rkey = None
+    threading.Thread(target=worker, args=(key, namespace, repo, token, ref, email, rkey),
                      daemon=True).start()
-    return jsonify(public(jobs[key], namespace)), 202
+    out = public(jobs[key], namespace)
+    out["auto_update"] = auto
+    return jsonify(out), 202
+
+
+def public_base():
+    if PUBLIC_URL:
+        return PUBLIC_URL
+    proto = request.headers.get("X-Forwarded-Proto", "https")
+    return f"{proto}://{request.host}".replace("http://", "https://")
+
+
+def remember_repo(rkey, tenant, namespace, repo, token, ref):
+    """Store the repo for automatic updates and make sure GitHub has a webhook for it.
+    Returns {"state": "on"} or {"state": "off", "reason": ...} for the admin."""
+    host = get_host()
+    record = repos.load(host, PINECONE_KEY, SECRET, rkey) or {}
+    if record.get("hook_id") and record.get("repo") != repo:
+        repos.delete_hook(record.get("repo", ""), record.get("token", ""), record.get("hook_id"))
+        record.pop("hook_id", None)
+    record.update(tenant=tenant, namespace=namespace, repo=repo, ref=ref or "")
+    if token:
+        record["token"] = token
+    auto = {"state": "on"}
+    if not record.get("hook_id"):
+        record["hook_secret"] = repos.new_hook_secret()
+        hook_id, reason = repos.create_hook(repo, record.get("token", ""),
+                                            f"{public_base()}/github/{rkey}", record["hook_secret"])
+        if hook_id:
+            record["hook_id"] = hook_id
+        else:
+            auto = {"state": "off", "reason": reason}
+    repos.save(host, PINECONE_KEY, SECRET, rkey, record)
+    return auto
+
+
+@app.post("/github/<rkey>")
+def github_push(rkey):
+    """GitHub calls this on every push to a repo Conduit created a webhook for."""
+    if not re.fullmatch(r"[a-f0-9]{24}", rkey) or not (PINECONE_KEY and SECRET):
+        return jsonify({"error": "unknown hook"}), 404
+    try:
+        record = repos.load(get_host(), PINECONE_KEY, SECRET, rkey)
+    except (index_repo.IndexerError, requests.RequestException):
+        return jsonify({"error": "could not read the repo settings"}), 502
+    if not record:
+        return jsonify({"error": "unknown hook"}), 404
+    if not repos.signature_ok(record.get("hook_secret", ""), request.get_data(),
+                              request.headers.get("X-Hub-Signature-256", "")):
+        return jsonify({"error": "bad signature"}), 401
+    event = request.headers.get("X-GitHub-Event", "")
+    if event == "ping":
+        return jsonify({"ok": True})
+    if event != "push":
+        return jsonify({"ignored": event}), 202
+    change = repos.read_push(request.get_json(silent=True) or {}, record.get("ref", ""))
+    if change is None:
+        return jsonify({"ignored": "not the tracked branch"}), 202
+    schedule_update(rkey, change)
+    return jsonify({"queued": len(change["changed"]) + len(change["removed"]), "full": change["full"]}), 202
+
+
+def schedule_update(rkey, change, delay=None):
+    """Collect pushes and update the index once they stop for REINDEX_DELAY seconds."""
+    with pending_lock:
+        waiting = pending.setdefault(rkey, {"full": False, "changed": set(), "removed": set(), "timer": None})
+        for path in change["changed"]:
+            waiting["changed"].add(path)
+            waiting["removed"].discard(path)
+        for path in change["removed"]:
+            waiting["removed"].add(path)
+            waiting["changed"].discard(path)
+        waiting["full"] = waiting["full"] or change["full"]
+        if waiting["timer"]:
+            waiting["timer"].cancel()
+        timer = threading.Timer(REINDEX_DELAY if delay is None else delay, apply_update, args=(rkey,))
+        timer.daemon = True
+        waiting["timer"] = timer
+        timer.start()
+
+
+def apply_update(rkey):
+    """Bring one project's index up to date with what was pushed."""
+    with pending_lock:
+        waiting = pending.pop(rkey, None)
+    if not waiting:
+        return
+    try:
+        record = repos.load(get_host(), PINECONE_KEY, SECRET, rkey)
+    except (index_repo.IndexerError, requests.RequestException):
+        record = None
+    if not record:
+        return
+    key = scoped(record["tenant"], record["namespace"])
+    with jobs_lock:
+        current = jobs.get(key)
+        if current and current["state"] == "running":
+            # an index run is busy: try again a little later with the same changes
+            change = {"full": waiting["full"], "changed": waiting["changed"], "removed": waiting["removed"]}
+            threading.Thread(target=schedule_update, args=(rkey, change, 60), daemon=True).start()
+            return
+        jobs[key] = {"state": "running", "stage": "download", "done": 0, "total": 0,
+                     "repo": record["repo"], "started": now()}
+    full = waiting["full"] or not record.get("indexed_at")
+    if full:
+        worker(key, record["namespace"], record["repo"], record.get("token", ""),
+               record.get("ref") or None, "", rkey)
+        return
+    job = jobs[key]
+    job["stage"] = "update"
+    try:
+        target = repos.physical(key, record.get("slot", "a"))
+        updated, gone, chunks = index_repo.update_files(
+            get_host(), PINECONE_KEY, target, record["repo"], record.get("token", ""),
+            record.get("ref") or None, waiting["changed"], waiting["removed"])
+        record.update(updated_at=int(time.time()), updated_files=updated + gone)
+        repos.save(get_host(), PINECONE_KEY, SECRET, rkey, record)
+        total = index_repo.namespace_count(get_host(), PINECONE_KEY, target)
+        job.update(state="ready", kind="update", files=updated + gone, chunks=total or chunks,
+                   finished=now())
+    except (index_repo.IndexerError, requests.RequestException) as err:
+        job.update(state="failed", error=f"update after a push failed: {err}", finished=now())
+    except Exception as err:  # keep the service alive whatever happens
+        job.update(state="failed", error=f"unexpected error: {err}", finished=now())
 
 
 @app.post("/forget")
@@ -298,9 +455,19 @@ def forget_repo():
         if current and current["state"] == "running":
             return jsonify({"error": "this project is being indexed right now"}), 409
         jobs.pop(key, None)
+    rkey = repos.repo_key(tenant, namespace)
+    with pending_lock:
+        waiting = pending.pop(rkey, None)
+        if waiting and waiting["timer"]:
+            waiting["timer"].cancel()
     try:
-        ok = index_repo.clear_namespace(get_host(), PINECONE_KEY, key)
+        ok = index_repo.clear_namespace(get_host(), PINECONE_KEY, repos.physical(key, "a"))
+        ok = index_repo.clear_namespace(get_host(), PINECONE_KEY, repos.physical(key, "b")) and ok
         tickets.forget(get_host(), PINECONE_KEY, key)
+        record = repos.load(get_host(), PINECONE_KEY, SECRET, rkey)
+        if record:
+            repos.delete_hook(record.get("repo", ""), record.get("token", ""), record.get("hook_id"))
+            repos.remove(get_host(), PINECONE_KEY, rkey)
     except (index_repo.IndexerError, requests.RequestException) as err:
         return jsonify({"error": f"could not reach Pinecone: {err.__class__.__name__}"}), 502
     if not ok:
@@ -328,8 +495,13 @@ def route_bug():
             people = json.loads(people)
         except ValueError:
             people = {}
+    try:
+        search_ns = repos.active_namespace(get_host(), PINECONE_KEY, SECRET, scoped(tenant, namespace),
+                                           tenant, namespace)
+    except (index_repo.IndexerError, requests.RequestException):
+        search_ns = scoped(tenant, namespace)
     req = {
-        "repo": repo, "namespace": scoped(tenant, namespace), "token": str(body.get("token", "")).strip(),
+        "repo": repo, "namespace": search_ns, "token": str(body.get("token", "")).strip(),
         "title": str(body.get("title", ""))[:300], "description": str(body.get("description", ""))[:3000],
         "severity": str(body.get("severity", "")), "people": people,
         "ask_questions": str(body.get("ask_questions", "")).lower() in ("true", "1", "yes"),
@@ -571,14 +743,25 @@ def status():
     if not NAMESPACE_RE.match(namespace):
         return jsonify({"error": "namespace must be lowercase letters, digits, - or _"}), 400
     key = scoped(tenant, namespace)
+    record = None
+    if PINECONE_KEY:
+        try:
+            record = repos.load(get_host(), PINECONE_KEY, SECRET, repos.repo_key(tenant, namespace))
+        except (index_repo.IndexerError, requests.RequestException):
+            record = None
+    auto = {"state": "on" if (record and record.get("hook_id")) else "off",
+            "updated_at": (record or {}).get("updated_at"), "updated_files": (record or {}).get("updated_files")}
     job = jobs.get(key)
     if job:
-        return jsonify(public(job, namespace))
+        out = public(job, namespace)
+        out["auto_update"] = auto
+        return jsonify(out)
     # The service may have restarted since the last run; ask Pinecone instead.
     count = None
     if PINECONE_KEY:
         try:
-            count = index_repo.namespace_count(get_host(), PINECONE_KEY, key)
+            count = index_repo.namespace_count(get_host(), PINECONE_KEY,
+                                               repos.physical(key, (record or {}).get("slot", "a")))
         except index_repo.IndexerError:
             count = None
     if count:
@@ -588,7 +771,8 @@ def status():
         text, state = "not indexed yet", "missing"
     else:
         text, state = "status unknown", "unknown"
-    return jsonify({"namespace": namespace, "state": state, "summary": text, "chunks": count})
+    return jsonify({"namespace": namespace, "state": state, "summary": text, "chunks": count,
+                    "auto_update": auto})
 
 
 if __name__ == "__main__":

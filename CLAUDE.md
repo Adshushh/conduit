@@ -25,8 +25,9 @@ Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bu
    - Code namespaces: `<tenant>-<project>`.
    - Ticket memory for duplicate detection: `tickets-<tenant>-<project>`.
    - Reminder registry: `__registry`.
-4. **AI triage:** Catalyst QuickML (GLM-4.7-Flash) first, Groq `openai/gpt-oss-120b` as the fallback. Timeouts are 12 s and 10 s.
-5. **Catalyst cron** `conduittick` (every 30 min) calls `GET /tick` with header `X-Conduit-Secret`. That pings each org's extension Incoming Webhook Handler, which sends the reminders.
+4. **Auto re-index on push** (`repos.py`): `/index` stores the repo, branch and token encrypted in Pinecone namespace `__repos` (key = sha256(tenant:namespace)[:24]) and creates a GitHub push webhook to `/github/<key>` (token needs **Webhooks: Read and write**; without it the reply's `auto_update` is off with a reason and nothing else changes). Pushes are signature-checked, other branches ignored, and collected until no push came for `REINDEX_DELAY` (120 s); then only added/modified/removed files are re-indexed (chunk ids start with sha1(path)[:12], so a file's chunks are found by prefix). Force pushes, 20+ commits or 300+ files rebuild in full. **Two slots per project:** `<ns>` and `<ns>--b`; `/route` searches the active one, a full build goes into the other and switches when done, so the index is never empty. Project names may not end in `--b`. Optional env: `CONDUIT_PUBLIC_URL`, `REINDEX_DELAY`. Waiting pushes live in memory, so a restart during the 2-minute wait drops that update until the next push.
+5. **AI triage:** Catalyst QuickML (GLM-4.7-Flash) first, Groq `openai/gpt-oss-120b` as the fallback. Timeouts are 12 s and 10 s.
+6. **Catalyst cron** `conduittick` (every 30 min) calls `GET /tick` with header `X-Conduit-Secret`. That pings each org's extension Incoming Webhook Handler, which sends the reminders.
 
 ### Multi-org
 - On first `/repo`, an org calls `POST /register` with header `X-Conduit-Register` (= `CONDUIT_REGISTER_KEY`). It gets back a per-org secret `cdt_<tenant>_<hmac>`, which is saved in the extension property `indexer`.
@@ -40,7 +41,8 @@ Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bu
 | `POST /route` | Find the code behind a bug, then blame and score the authors |
 | `POST /tickets/add`, `/tickets/remove`, `/tickets/similar` | Duplicate detection |
 | `POST /tickets/clear` | Forget all ticket memory of a project; used by `/sweep` (v14) |
-| `GET /status?namespace=` | Index state and chunk count |
+| `GET /status?namespace=` | Index state and chunk count, plus `auto_update` (on/off, last update) |
+| `POST /github/<key>` | GitHub push webhook (created by the indexer on `/index`); re-indexes only the changed files |
 | `POST /register` | Per-org secret |
 | `POST /reminders/connect`, `/reminders/disconnect` | Per-org reminder tokens |
 | `GET/POST /tick` | Reminder ticks |
