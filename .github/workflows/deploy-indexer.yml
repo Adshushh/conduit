@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Build
         run: |
@@ -50,29 +50,33 @@ jobs:
         working-directory: build
         run: python ci/smoke_test.py
 
-      - name: Check secrets
+      # project: the project name (Project-Rainfall) or its ID, as a variable or a secret
+      # org: optional; without it the CLI uses the account default org
+      - name: Check settings
         env:
           CATALYST_TOKEN: ${{ secrets.CATALYST_TOKEN }}
-          CATALYST_PROJECT: ${{ secrets.CATALYST_PROJECT }}
-          CATALYST_ORG: ${{ secrets.CATALYST_ORG }}
+          CATALYST_PROJECT: ${{ vars.CATALYST_PROJECT || secrets.CATALYST_PROJECT }}
         run: |
           missing=""
           [ -z "$CATALYST_TOKEN" ] && missing="$missing CATALYST_TOKEN"
           [ -z "$CATALYST_PROJECT" ] && missing="$missing CATALYST_PROJECT"
-          [ -z "$CATALYST_ORG" ] && missing="$missing CATALYST_ORG"
           if [ -n "$missing" ]; then
-            echo "::error::Missing repository secrets:$missing (Settings -> Secrets and variables -> Actions)"
+            echo "::error::Missing:$missing (Settings -> Secrets and variables -> Actions)"
             exit 1
           fi
 
       - name: Deploy to Catalyst AppSail
         env:
           CATALYST_TOKEN: ${{ secrets.CATALYST_TOKEN }}
-          CATALYST_PROJECT: ${{ secrets.CATALYST_PROJECT }}
-          CATALYST_ORG: ${{ secrets.CATALYST_ORG }}
+          CATALYST_PROJECT: ${{ vars.CATALYST_PROJECT || secrets.CATALYST_PROJECT }}
+          CATALYST_ORG: ${{ vars.CATALYST_ORG || secrets.CATALYST_ORG }}
         run: |
           rm -rf build/ci
           stack="python_${PYTHON_VERSION//./_}"
+          org_args=()
+          if [ -n "$CATALYST_ORG" ]; then
+            org_args=(--org "$CATALYST_ORG")
+          fi
           npm install -g zcatalyst-cli@1.29.0
           catalyst deploy appsail \
             --name "$APPSAIL_NAME" \
@@ -80,7 +84,7 @@ jobs:
             --stack "$stack" \
             --command "python3 app.py" \
             --project "$CATALYST_PROJECT" \
-            --org "$CATALYST_ORG" \
+            "${org_args[@]}" \
             --dc "$CATALYST_DC" \
             --token "$CATALYST_TOKEN" \
             --non-interactive

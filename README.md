@@ -235,8 +235,8 @@ You can also start it by hand: **Actions → Deploy indexer → Run workflow**.
 | Name | Kind | Value |
 |---|---|---|
 | `CATALYST_TOKEN` | Secret | Run `catalyst login`, then `catalyst token:generate` on your computer |
-| `CATALYST_PROJECT` | Secret | The Catalyst project ID (`catalyst project:list`) |
-| `CATALYST_ORG` | Secret | The Catalyst org ID |
+| `CATALYST_PROJECT` | Variable (or secret) | The project name, `Project-Rainfall`, or its ID from `catalyst project:list`. The name is safer: long IDs are easy to mistype |
+| `CATALYST_ORG` | Variable (or secret) | Optional. Leave it out to use the account's default org |
 | `CATALYST_APPSAIL_NAME` | Variable | The AppSail service's exact name, if it isn't `conduit-indexer` |
 | `CATALYST_DC` | Variable | Only if not `us` (`eu`, `in`, `au`) |
 | `INDEXER_URL` | Variable | Only if the indexer URL changes |
