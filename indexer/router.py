@@ -7,6 +7,12 @@ Conduit routing: decide which code a bug is about and who should own it.
     3. Run git blame on the top 3 files (only the matched lines) and score each
        author: lines they own x file weight (3, 2, 1).
     4. Map authors to Cliq users through the "people" table Conduit keeps.
+    5. Rate the confidence of each candidate, in two parts:
+       where: how sure the AI is that the cause is in the files it picked
+              (no AI: a middle value based on code search only)
+       who:   the candidate's share of the blamed code (capped when there is little code)
+       Each candidate's confidence is the lower of the two. The extension compares
+       it with the org's minimum and sends low-confidence bugs to the team lead.
 """
 import json
 import re
@@ -40,6 +46,12 @@ NOREPLY_RE = re.compile(r"^(?:\d+\+)?([a-z0-9-]+)@users\.noreply\.github\.com$")
 # keep the whole /route call inside the time Cliq waits for an answer
 QUICKML_TIMEOUT = 12
 LLM_TIMEOUT = 10
+# "where" confidence for each level the AI can give
+CODE_CONFIDENCE = {"high": 90, "medium": 65, "low": 35}
+NO_AI_CONFIDENCE = 65
+# fewer blamed lines than this is too little to be sure who owns the code
+THIN_LINES = 5
+THIN_CAP = 50
 
 
 class RouteError(Exception):
@@ -74,7 +86,8 @@ def search_chunks(host, api_key, namespace, text, top_k=8):
 # ---------------------------------------------------------------- LLM
 
 def llm_triage(llm, title, description, severity, hits, ask_questions):
-    """Return {"ranked": [hit indexes], "note": str, "questions": [str]} or None."""
+    """Return {"ranked": [hit indexes], "note": str, "questions": [str],
+    "code_level": "high"|"medium"|"low"|"", "code_reason": str}, {"error": str}, or None."""
     if not (llm and (llm.get("key") or quickml.configured(llm.get("quickml"))) and hits):
         return None
     snippets = []
@@ -95,8 +108,13 @@ def llm_triage(llm, title, description, severity, hits, ask_questions):
         "Which snippets most likely contain the cause of this bug? Rank up to 3 snippet numbers "
         "(the number in square brackets, as an integer), best first. Write a note of at most two sentences naming the likely cause; in the note refer to files by "
         "their file name (for example favorite-button.component.ts), never by snippet number. "
-        f"{ask}\n\nAnswer with JSON only, exactly this shape:\n"
-        '{"ranked": [0, 2], "note": "...", "questions": []}'
+        f"{ask} "
+        "Also say how sure you are that the cause is in the snippets you ranked: \"high\" when the "
+        "report clearly points to that code, \"medium\" when it is the best guess, \"low\" when the "
+        "report is vague or the cause could be somewhere else. Add a reason under 100 characters "
+        "that a team lead can read, naming files by file name.\n\n"
+        "Answer with JSON only, exactly this shape:\n"
+        '{"ranked": [0, 2], "note": "...", "questions": [], "confidence": "medium", "confidence_reason": "..."}'
     )
     data, model, problems = None, "", []
     # Zoho's own model first (Catalyst QuickML), then the OpenAI-compatible fallback (Groq)
@@ -131,10 +149,13 @@ def llm_triage(llm, title, description, severity, hits, ask_questions):
         if index is not None:
             ranked.append(index)
     questions = [str(q).strip()[:100] for q in data.get("questions", []) if str(q).strip()][:3]
+    level = str(data.get("confidence", "")).strip().lower()
     return {"ranked": list(dict.fromkeys(ranked))[:3],
             "note": clean_note(str(data.get("note", "")), hits)[:400],
             "questions": questions if ask_questions else [],
-            "model": model}
+            "model": model,
+            "code_level": level if level in CODE_CONFIDENCE else "",
+            "code_reason": clean_note(str(data.get("confidence_reason", "")), hits)[:120]}
 
 
 def clean_note(note, hits):
@@ -262,6 +283,33 @@ def match_cliq(info, people, linked_emails):
     return ""
 
 
+# ---------------------------------------------------------------- confidence
+
+def code_confidence(ai):
+    """Where: how sure we are that the cause is in the files that were blamed."""
+    if ai and "error" not in ai and ai.get("code_level"):
+        level = ai["code_level"]
+        return {"level": level, "percent": CODE_CONFIDENCE[level],
+                "reason": ai.get("code_reason", ""), "source": "ai"}
+    reason = "AI unavailable; based on code search only"
+    if ai and "error" not in ai:
+        reason = "AI gave no confidence; based on code search only"
+    return {"level": "medium", "percent": NO_AI_CONFIDENCE, "reason": reason, "source": "search"}
+
+
+def rate_candidates(candidates, code_percent, blamed_lines):
+    """Who: each candidate's share of the blamed code, then the lower of where and who."""
+    total = sum(c["score"] for c in candidates)
+    thin = blamed_lines < THIN_LINES
+    for cand in candidates:
+        share = round(100 * cand["score"] / total) if total else 0
+        if thin:
+            share = min(share, THIN_CAP)
+        cand["share"] = share
+        cand["confidence"] = min(share, code_percent)
+    return thin
+
+
 # ---------------------------------------------------------------- main
 
 def pick_files(hits, ranked):
@@ -327,7 +375,7 @@ def route(req, host, pinecone_key, llm=None):
         warnings.append(f"{branch_missing[0]}; used the default branch for blame")
 
     linked_emails = set(people.values())
-    scores, debug_files = {}, []
+    scores, debug_files, blamed_lines = {}, [], 0
     for index, owners, error in results:
         if error:
             warnings.append(error)
@@ -336,6 +384,7 @@ def route(req, host, pinecone_key, llm=None):
             cliq = match_cliq(info, people, linked_emails)
             authors.append({"key": key, "login": info["login"], "email": info["email"],
                             "lines": info["lines"], "cliq": cliq})
+            blamed_lines += info["lines"]
             merge_key = cliq or key
             cand = scores.setdefault(merge_key, {"key": key, "name": info["name"], "login": info["login"],
                                                  "email": info["email"], "cliq": cliq, "score": 0,
@@ -346,7 +395,10 @@ def route(req, host, pinecone_key, llm=None):
         debug_files.append({"path": files[index]["path"], "lines": files[index]["lines"],
                             "authors": authors, "error": error or ""})
 
-    candidates = sorted(scores.values(), key=lambda c: -c["score"])[:MAX_CANDIDATES]
+    ranked_all = sorted(scores.values(), key=lambda c: -c["score"])
+    where = code_confidence(ai)
+    thin = rate_candidates(ranked_all, where["percent"], blamed_lines)
+    candidates = ranked_all[:MAX_CANDIDATES]
     return {
         "files": [{"path": f["path"], "lines": f["lines"],
                    "url": f"https://github.com/{repo_full}/blob/{ref or 'HEAD'}/{f['path']}#L"
@@ -357,6 +409,9 @@ def route(req, host, pinecone_key, llm=None):
         "ai_used": ai_used,
         "ai_model": ai.get("model", "") if (ai and "error" not in ai) else "",
         "warnings": warnings,
+        "code_confidence": where,
+        "blamed_lines": blamed_lines,
+        "thin_evidence": thin,
         "debug": {
             "ref": ref or "(default branch)",
             "token": "set" if token else "missing",

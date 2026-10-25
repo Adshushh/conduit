@@ -167,8 +167,8 @@ class BlameFileTest(support.TestCase):
         self.assertIn("Could not resolve", str(ctx.exception))
 
 
-class RouteTest(support.TestCase):
-    """route() end to end, with fake search and blame."""
+class RouteHelpers(support.TestCase):
+    """route() with fake search and blame; no tests of its own."""
 
     hits = [hit("src/a.py", "1-40"), hit("src/b.py", "1-40"), hit("src/c.py", "1-40"), hit("src/d.py")]
 
@@ -194,6 +194,10 @@ class RouteTest(support.TestCase):
     @staticmethod
     def owner(lines, login="", email=""):
         return {"lines": lines, "name": login or email, "login": login, "email": email}
+
+
+class RouteTest(RouteHelpers):
+    """route() end to end."""
 
     def test_score_is_lines_times_file_weight(self):
         blames = {"src/a.py": {"alice": self.owner(10, login="alice")},   # 10 x 3 = 30
@@ -258,6 +262,73 @@ class RouteTest(support.TestCase):
         self.assertNotIn("tok", str(result["debug"]["token"]))
 
 
+class ConfidenceTest(RouteHelpers):
+    """Two-part confidence: where (AI about the files) and who (share of the blamed code)."""
+
+    def ai(self, level, reason="The token check in a.py matches the error."):
+        return {"ranked": [0], "note": "", "questions": [], "model": "m",
+                "code_level": level, "code_reason": reason}
+
+    def by_key(self, result):
+        return {c["key"]: c for c in result["candidates"]}
+
+    def test_one_author_and_sure_ai(self):
+        result = self.run_route({"src/a.py": {"alice": self.owner(30, login="alice")}}, ai=self.ai("high"))
+        alice = self.by_key(result)["alice"]
+        self.assertEqual(alice["share"], 100)
+        self.assertEqual(alice["confidence"], 90)          # capped by "where": high = 90
+        self.assertEqual(result["code_confidence"]["source"], "ai")
+        self.assertEqual(result["code_confidence"]["reason"], "The token check in a.py matches the error.")
+
+    def test_shared_code_is_a_close_call(self):
+        blames = {"src/a.py": {"alice": self.owner(13, login="alice"), "bob": self.owner(12, login="bob")}}
+        result = self.run_route(blames, ai=self.ai("high"))
+        cands = self.by_key(result)
+        self.assertEqual((cands["alice"]["share"], cands["bob"]["share"]), (52, 48))
+        self.assertEqual(cands["alice"]["confidence"], 52)  # "who" is the weak part
+
+    def test_vague_report_caps_confidence(self):
+        result = self.run_route({"src/a.py": {"alice": self.owner(30, login="alice")}}, ai=self.ai("low"))
+        self.assertEqual(self.by_key(result)["alice"]["confidence"], 35)  # "where" is the weak part
+        self.assertEqual(result["code_confidence"]["level"], "low")
+
+    def test_unlinked_author_lowers_the_linked_share(self):
+        blames = {"src/a.py": {"zed": self.owner(21, login="zed"), "alice": self.owner(9, login="alice")}}
+        result = self.run_route(blames, people={"alice": "alice@acme.com"}, ai=self.ai("high"))
+        alice = self.by_key(result)["alice"]
+        self.assertEqual(alice["cliq"], "alice@acme.com")
+        self.assertEqual(alice["share"], 30)
+        self.assertEqual(alice["confidence"], 30)
+
+    def test_share_uses_weighted_scores_across_files(self):
+        blames = {"src/a.py": {"alice": self.owner(10, login="alice")},   # 30
+                  "src/b.py": {"bob": self.owner(10, login="bob")}}       # 20
+        cands = self.by_key(self.run_route(blames, ai=self.ai("high")))
+        self.assertEqual((cands["alice"]["share"], cands["bob"]["share"]), (60, 40))
+
+    def test_thin_evidence_is_capped(self):
+        result = self.run_route({"src/a.py": {"alice": self.owner(3, login="alice")}}, ai=self.ai("high"))
+        self.assertTrue(result["thin_evidence"])
+        self.assertEqual(result["blamed_lines"], 3)
+        self.assertEqual(self.by_key(result)["alice"]["confidence"], router.THIN_CAP)
+
+    def test_without_ai_uses_the_search_value(self):
+        result = self.run_route({"src/a.py": {"alice": self.owner(30, login="alice")}},
+                                ai={"error": "AI call failed (503)"})
+        self.assertEqual(result["code_confidence"]["source"], "search")
+        self.assertEqual(self.by_key(result)["alice"]["confidence"], router.NO_AI_CONFIDENCE)
+
+    def test_ai_without_a_level(self):
+        result = self.run_route({"src/a.py": {"alice": self.owner(30, login="alice")}}, ai=self.ai(""))
+        self.assertEqual(result["code_confidence"]["source"], "search")
+        self.assertIn("no confidence", result["code_confidence"]["reason"])
+
+    def test_nobody_blamed(self):
+        result = self.run_route({}, ai=self.ai("high"))
+        self.assertEqual(result["candidates"], [])
+        self.assertEqual(result["blamed_lines"], 0)
+
+
 class LlmTriageTest(support.TestCase):
     hits = [hit("src/a.py"), hit("src/b.py")]
     llm = {"key": "k", "base": "https://llm.example/v1", "model": "openai/gpt-oss-120b", "quickml": {}}
@@ -278,6 +349,18 @@ class LlmTriageTest(support.TestCase):
         self.assertEqual(result["questions"], ["Steps?"])
         self.assertEqual(post.call_args.kwargs["timeout"], router.LLM_TIMEOUT)
         self.assertEqual(post.call_args.kwargs["json"]["reasoning_effort"], "low")
+
+    def test_reads_the_confidence(self):
+        content = '{"ranked": [0], "note": "", "questions": [], "confidence": "Low", "confidence_reason": "Vague; see [1]."}'
+        result, post = self.triage(Response(200, {"choices": [{"message": {"content": content}}]}))
+        self.assertEqual(result["code_level"], "low")
+        self.assertEqual(result["code_reason"], "Vague; see b.py.")
+        self.assertIn('"confidence"', post.call_args.kwargs["json"]["messages"][1]["content"])
+
+    def test_unknown_confidence_is_ignored(self):
+        content = '{"ranked": [0], "note": "", "questions": [], "confidence": "very sure"}'
+        result, _ = self.triage(Response(200, {"choices": [{"message": {"content": content}}]}))
+        self.assertEqual(result["code_level"], "")
 
     def test_no_questions_when_not_asked(self):
         content = '{"ranked": [0], "note": "", "questions": ["Steps?"]}'

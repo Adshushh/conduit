@@ -355,8 +355,10 @@ def log_route(tenant, repo, namespace, ref, people, result=None, error=""):
         line["error"] = error
     if result:
         line["debug"] = result.get("debug", {})
-        line["candidates"] = [{"key": c["key"], "cliq": c["cliq"], "score": c["score"]}
+        line["candidates"] = [{"key": c["key"], "cliq": c["cliq"], "score": c["score"],
+                               "share": c.get("share"), "confidence": c.get("confidence")}
                               for c in result.get("candidates", [])]
+        line["code_confidence"] = result.get("code_confidence")
         line["warnings"] = result.get("warnings", [])
         line["ai"] = result.get("ai_model") or "search order"
     print("CONDUIT " + json.dumps(line, default=str), flush=True)
