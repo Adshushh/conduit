@@ -50,20 +50,30 @@ jobs:
         working-directory: build
         run: python ci/smoke_test.py
 
-      # project: the project name (Project-Rainfall) or its ID, as a variable or a secret
-      # org: optional; without it the CLI uses the account default org
+      # In CI the Catalyst CLI does no lookups: it needs the numeric project ID and
+      # org ID. Both can be repository variables (visible) or secrets.
       - name: Check settings
         env:
           CATALYST_TOKEN: ${{ secrets.CATALYST_TOKEN }}
           CATALYST_PROJECT: ${{ vars.CATALYST_PROJECT || secrets.CATALYST_PROJECT }}
+          CATALYST_ORG: ${{ vars.CATALYST_ORG || secrets.CATALYST_ORG }}
         run: |
           missing=""
           [ -z "$CATALYST_TOKEN" ] && missing="$missing CATALYST_TOKEN"
           [ -z "$CATALYST_PROJECT" ] && missing="$missing CATALYST_PROJECT"
+          [ -z "$CATALYST_ORG" ] && missing="$missing CATALYST_ORG"
           if [ -n "$missing" ]; then
             echo "::error::Missing:$missing (Settings -> Secrets and variables -> Actions)"
             exit 1
           fi
+          for pair in "CATALYST_PROJECT=$CATALYST_PROJECT" "CATALYST_ORG=$CATALYST_ORG"; do
+            name="${pair%%=*}"; value="${pair#*=}"
+            if ! [[ "$value" =~ ^[0-9]+$ ]]; then
+              echo "::error::$name must be the numeric ID, digits only (the value set has ${#value} characters)"
+              exit 1
+            fi
+          done
+          echo "Project ID has ${#CATALYST_PROJECT} digits, org ID has ${#CATALYST_ORG} digits."
 
       - name: Deploy to Catalyst AppSail
         env:
@@ -73,10 +83,6 @@ jobs:
         run: |
           rm -rf build/ci
           stack="python_${PYTHON_VERSION//./_}"
-          org_args=()
-          if [ -n "$CATALYST_ORG" ]; then
-            org_args=(--org "$CATALYST_ORG")
-          fi
           npm install -g zcatalyst-cli@1.29.0
           catalyst deploy appsail \
             --name "$APPSAIL_NAME" \
@@ -84,7 +90,7 @@ jobs:
             --stack "$stack" \
             --command "python3 app.py" \
             --project "$CATALYST_PROJECT" \
-            "${org_args[@]}" \
+            --org "$CATALYST_ORG" \
             --dc "$CATALYST_DC" \
             --token "$CATALYST_TOKEN" \
             --non-interactive
