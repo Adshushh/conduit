@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conduit Privacy Policy</title><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:760px;margin:40px auto;padding:0 16px;color:#1e1e1e;line-height:1.6}h1{font-size:28px;margin-bottom:4px}h2{font-size:19px;margin-top:28px}.muted{color:#666;font-size:14px}a{color:#c62828}@media(prefers-color-scheme:dark){body{background:#1e1e1e;color:#f5f5f7}.muted{color:#aaa}a{color:#ff6b6b}}</style></head><body>
+<h1>Conduit Privacy Policy</h1><p class="muted">Last updated: 22 October 2026</p>
+<p>Conduit is a Zoho Cliq extension that routes bug reports to the developer who owns the affected code. This policy explains what Conduit stores, why, and where. Questions: <a href="mailto:conduit.cliq@gmail.com">conduit.cliq@gmail.com</a>.</p>
+<h2>What Conduit stores</h2>
+<ul>
+<li><b>Cliq account details</b>: email addresses of admins, team leads, developers and bug reporters, so tickets and reminders reach the right people.</li>
+<li><b>Bug reports</b>: titles, descriptions, severity, status, notes and the names of attached screenshots.</li>
+<li><b>Developer links</b>: GitHub usernames or commit emails linked to Cliq users with /link.</li>
+<li><b>Repository settings</b>: repository names, team leads and the GitHub access token an admin provides to read the repository.</li>
+<li><b>Code index</b>: text excerpts of the connected repository, used to find the code a bug is about.</li>
+<li><b>Reminder token</b>: when an admin turns on reminders, a Cliq extension token for that organization, stored encrypted.</li>
+</ul>
+<h2>Where it is stored and processed</h2>
+<ul>
+<li>Tickets, settings and links are stored in Zoho Cliq's extension storage within your organization.</li>
+<li>The Conduit service runs on Zoho Catalyst (US data centre). Code excerpts and open-ticket text are stored in Pinecone (AWS, us-east-1) for search, kept separate for each organization.</li>
+<li>To suggest the likely cause of a bug, the bug text and matching code excerpts are sent to an AI model: Zoho Catalyst QuickML, with Groq as a fallback. These are used only to produce the triage note.</li>
+<li>GitHub is queried with the admin-provided token to read the repository and its commit history.</li>
+</ul>
+<h2>How it is used</h2>
+<p>Only to route, track and remind people about bug reports in your organization. Conduit does not sell data, show advertising, or share data with anyone beyond the processors listed above.</p>
+<h2>Retention and deletion</h2>
+<ul>
+<li>Removing a repository in /repo deletes its code index.</li>
+<li>Closed and won't-fix tickets are removed from the search index.</li>
+<li>Turning reminders off deletes the stored reminder token.</li>
+<li>Uninstalling Conduit removes its extension storage from your organization. To have any remaining service data deleted, email <a href="mailto:conduit.cliq@gmail.com">conduit.cliq@gmail.com</a>.</li>
+</ul>
+<h2>Security</h2>
+<p>Each organization receives its own service credential, and its data is stored separately from other organizations. Reminder tokens are encrypted at rest. Admins should provide read-only GitHub tokens limited to the repositories Conduit needs.</p>
+<h2>Changes</h2><p>Material changes to this policy will be posted on this page with a new date.</p>
+<p class="muted"><a href="/terms">Terms of Service</a></p>
+</body></html>

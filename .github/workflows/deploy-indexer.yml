@@ -1,0 +1,93 @@
+name: Deploy indexer
+
+# Every push to main that touches indexer/ deploys it to Catalyst AppSail
+# (development environment). Can also be started by hand from the Actions tab.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "indexer/**"
+      - ".github/workflows/deploy-indexer.yml"
+  workflow_dispatch:
+
+# never run two deploys at once; a newer push waits for the current one
+concurrency:
+  group: deploy-indexer
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APPSAIL_NAME: ${{ vars.CATALYST_APPSAIL_NAME || 'conduit-indexer' }}
+      CATALYST_DC: ${{ vars.CATALYST_DC || 'us' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # AppSail runs Python 3.9, so the dependencies are built for 3.9 too
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build
+        run: |
+          mkdir build
+          cp -r indexer/. build/
+          python -m pip install --upgrade pip
+          python -m pip install --target build -r indexer/requirements.txt
+
+      - name: Smoke test
+        working-directory: build
+        run: python ci/smoke_test.py
+
+      - name: Check secrets
+        env:
+          CATALYST_TOKEN: ${{ secrets.CATALYST_TOKEN }}
+          CATALYST_PROJECT: ${{ secrets.CATALYST_PROJECT }}
+          CATALYST_ORG: ${{ secrets.CATALYST_ORG }}
+        run: |
+          missing=""
+          [ -z "$CATALYST_TOKEN" ] && missing="$missing CATALYST_TOKEN"
+          [ -z "$CATALYST_PROJECT" ] && missing="$missing CATALYST_PROJECT"
+          [ -z "$CATALYST_ORG" ] && missing="$missing CATALYST_ORG"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing (Settings -> Secrets and variables -> Actions)"
+            exit 1
+          fi
+
+      - name: Deploy to Catalyst AppSail
+        env:
+          CATALYST_TOKEN: ${{ secrets.CATALYST_TOKEN }}
+          CATALYST_PROJECT: ${{ secrets.CATALYST_PROJECT }}
+          CATALYST_ORG: ${{ secrets.CATALYST_ORG }}
+        run: |
+          rm -rf build/ci
+          npm install -g zcatalyst-cli@1.29.0
+          catalyst deploy appsail \
+            --name "$APPSAIL_NAME" \
+            --build-path build \
+            --stack python_3_9 \
+            --command "python3 app.py" \
+            --project "$CATALYST_PROJECT" \
+            --org "$CATALYST_ORG" \
+            --dc "$CATALYST_DC" \
+            --token "$CATALYST_TOKEN" \
+            --non-interactive
+
+      - name: Check the live service
+        run: |
+          url="${{ vars.INDEXER_URL || 'https://conduit-indexer-10137053285.development.catalystappsail.com' }}"
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "$url/" | tee /dev/stderr | grep -q '"ok":true'; then
+              echo "Indexer is up."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::$url/ did not report ok after deploy"
+          exit 1

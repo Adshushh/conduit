@@ -219,4 +219,26 @@ The Deluge source lives in `handlers/`, numbered to match the component table in
 
 The extension also needs the `conduittickets` and `conduitroutes` databases, and the `conduitcliq`, `conduitdata` and `conduitmsg` connections. `CLAUDE.md` lists their fields and scopes. The published bot's unique name is `flux`. In the sandbox it's `conduitflux`, so Flux cards fail in the sandbox.
 
-The Python indexer (Catalyst AppSail) is not in this repo yet.
+### Indexer and automatic deploys
+The Python indexer lives in `indexer/`. Its Python libraries are not committed; they are installed at deploy time from `indexer/requirements.txt`.
+
+Every push to `main` that changes `indexer/` runs [`.github/workflows/deploy-indexer.yml`](.github/workflows/deploy-indexer.yml). The workflow:
+1. installs the libraries for Python 3.9 next to the code (the same layout as the old zip),
+2. runs `indexer/ci/smoke_test.py`, which checks the app imports and that `/`, `/privacy`, `/terms` and `/flux.png` answer,
+3. deploys to Catalyst AppSail (development environment) with `catalyst deploy appsail`,
+4. checks that the live service reports `"ok": true`.
+
+You can also start it by hand: **Actions → Deploy indexer → Run workflow**.
+
+**One-time setup** in GitHub → Settings → Secrets and variables → Actions:
+
+| Name | Kind | Value |
+|---|---|---|
+| `CATALYST_TOKEN` | Secret | Run `catalyst login`, then `catalyst token:generate` on your computer |
+| `CATALYST_PROJECT` | Secret | The Catalyst project ID (`catalyst project:list`) |
+| `CATALYST_ORG` | Secret | The Catalyst org ID |
+| `CATALYST_APPSAIL_NAME` | Variable | The AppSail service's exact name, if it isn't `conduit-indexer` |
+| `CATALYST_DC` | Variable | Only if not `us` (`eu`, `in`, `au`) |
+| `INDEXER_URL` | Variable | Only if the indexer URL changes |
+
+The indexer's own environment variables (`CONDUIT_SECRET`, `PINECONE_API_KEY` and the rest) stay in the Catalyst console. The workflow doesn't touch them.
