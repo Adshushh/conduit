@@ -19,11 +19,11 @@ also run it by hand:
 """
 import argparse
 import hashlib
-import io
 import json
 import os
 import sys
 import tarfile
+import tempfile
 import time
 
 import requests
@@ -38,6 +38,9 @@ CHUNK_OVERLAP = 8       # lines shared between neighbouring chunks
 CHUNK_MAX_CHARS = 1500  # the embedding model reads roughly this much per chunk
 MAX_FILE_BYTES = 200_000
 BATCH_SIZE = 50
+# chunks collected before they are uploaded; keeps memory flat on big repos
+UPLOAD_EVERY = 500
+DOWNLOAD_PIECE = 1 << 20
 
 CODE_EXTENSIONS = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".java", ".kt", ".go",
@@ -94,23 +97,31 @@ def ensure_index(api_key, index_name):
 
 
 def download_repo(repo, token, ref=None):
-    """Yield (path, text) for every indexable file in the repo."""
+    """Yield (path, text) for every indexable file in the repo.
+
+    The archive is saved to a temporary file in pieces and read back one file at a
+    time, so a large repo never has to fit in memory.
+    """
     url = f"https://api.github.com/repos/{repo}/tarball"
     if ref:
         url += f"/{ref}"
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    resp = requests.get(url, headers=headers, timeout=180)
-    if resp.status_code == 401:
-        raise IndexerError("GitHub rejected the token.")
-    if resp.status_code in (403, 404):
-        raise IndexerError(f"The token can't read {repo} (GitHub said {resp.status_code}).")
-    if resp.status_code != 200:
-        raise IndexerError(f"GitHub error {resp.status_code} for {repo}.")
+    with requests.get(url, headers=headers, timeout=180, stream=True) as resp:
+        if resp.status_code == 401:
+            raise IndexerError("GitHub rejected the token.")
+        if resp.status_code in (403, 404):
+            raise IndexerError(f"The token can't read {repo} (GitHub said {resp.status_code}).")
+        if resp.status_code != 200:
+            raise IndexerError(f"GitHub error {resp.status_code} for {repo}.")
+        archive_file = tempfile.TemporaryFile()
+        for piece in resp.iter_content(DOWNLOAD_PIECE):
+            archive_file.write(piece)
+    archive_file.seek(0)
 
-    with tarfile.open(fileobj=io.BytesIO(resp.content), mode="r:gz") as archive:
-        for member in archive.getmembers():
+    with archive_file, tarfile.open(fileobj=archive_file, mode="r|gz") as archive:
+        for member in archive:
             if not member.isfile() or member.size > MAX_FILE_BYTES:
                 continue
             # the archive wraps everything in one top-level folder; drop it
@@ -312,21 +323,30 @@ def build_records(repo, token, ref=None):
 def run_index(repo, namespace, token, api_key, index_name="conduit", ref=None, progress=None):
     """Index one repo into one namespace. Returns (files, chunks, host).
 
-    progress(stage, done, total) is called as work moves along; stage is
-    "download", "upload" or "done".
+    Chunks are uploaded in batches while the archive is read, so memory stays flat
+    however big the repo is. progress(stage, done, total) reports "download",
+    "upload" (total is 0 until the end, as the size is not known up front) and "done".
     """
     say = progress or (lambda *a: None)
     say("download", 0, 0)
-    file_count, records = build_records(repo, token, ref)
-    if not records:
-        raise IndexerError("Nothing to index: the repo is empty or has no supported file types.")
     host = ensure_index(api_key, index_name)
     clear_namespace(host, api_key, namespace)
-    say("upload", 0, len(records))
-    upsert(host, api_key, namespace, records,
-           progress=lambda done, total: say("upload", done, total))
-    say("done", len(records), len(records))
-    return file_count, len(records), host
+    file_count, uploaded, waiting = 0, 0, []
+    for path, text in download_repo(repo, token, ref):
+        file_count += 1
+        waiting.extend(chunk_file(path, text))
+        if len(waiting) >= UPLOAD_EVERY:
+            upsert(host, api_key, namespace, waiting)
+            uploaded += len(waiting)
+            waiting = []
+            say("upload", uploaded, 0)
+    if waiting:
+        upsert(host, api_key, namespace, waiting)
+        uploaded += len(waiting)
+    if not uploaded:
+        raise IndexerError("Nothing to index: the repo is empty or has no supported file types.")
+    say("done", uploaded, uploaded)
+    return file_count, uploaded, host
 
 
 def main():

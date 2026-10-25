@@ -197,6 +197,8 @@ def summary(job):
         if job["stage"] == "upload" and job["total"]:
             pct = int(100 * job["done"] / job["total"])
             return f"indexing, {pct}% ({job['done']}/{job['total']} chunks)"
+        if job["stage"] == "upload":
+            return f"indexing, {job['done']} chunks uploaded so far"
         return "indexing, downloading the repo"
     if state == "ready" and job.get("kind") == "update":
         return (f"updated {job['files']} changed files after a push, "
