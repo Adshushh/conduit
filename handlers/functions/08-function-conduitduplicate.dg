@@ -1,7 +1,5 @@
-// conduitduplicate  -  Button function (the Already reported? card)
-// The two buttons on the "Already reported?" card:
-//   dupjoin-<new record>-<existing record>   join the existing ticket, drop the new report
-//   dupnew-<new record>                      its a different bug: file and route it
+// conduitduplicate: the two buttons on the Already reported card.
+// dupjoin-<new>-<existing> joins the existing ticket; dupnew-<new> files it as a new bug.
 botName = "flux";
 dbName = "conduittickets";
 routeDb = "conduitroutes";
@@ -35,7 +33,6 @@ if(status != "Draft")
 	return {"text":"This report has already been handled."};
 }
 
-// ---- settings ----
 admins = "";
 services = Map();
 indexer = Map();
@@ -74,7 +71,6 @@ if(escalateTo == "")
 	escalateName = "the Conduit admins (" + admins + "), because " + tService + " has no team lead set";
 }
 
-// ================= Join the existing ticket =================
 if(op == "dupjoin")
 {
 	dupRec = keyParts.get(2);
@@ -138,7 +134,7 @@ if(op == "dupjoin")
 		}
 		dDetails = dDetails + "\n\n*Also reported by " + me + ":* " + extra;
 		fitIn = dDetails;
-		// ---- fit the details into 990 characters: shorten the description and old updates, keep the files ----
+		// details holds 990 characters. Trim the description and old updates first, never the file list.
 		fitParts = fitIn.toString().toList("\n\n*");
 		fitDesc = "";
 		fitNote = "";
@@ -187,7 +183,7 @@ if(op == "dupjoin")
 			}
 			fitNoteBlock = "\n\n*AI note:* " + fitNote;
 		}
-		// updates: at least 300 characters, more when the description is short; drop the oldest first
+		// Updates get at least 300 characters. When that is not enough, the oldest go first.
 		fitDescLen = fitDesc.trim().length();
 		if(fitDescLen > 400)
 		{
@@ -217,7 +213,7 @@ if(op == "dupjoin")
 		}
 		if(fitUpdatesBlock == "" && fitUpdates.size() > 0)
 		{
-			// the newest update alone is too long: keep it, shortened
+			// Even the newest update is too long on its own, so trim it.
 			fitUpdatesBlock = fitUpdates.get(fitUpdates.size() - 1);
 			fitUpdatesBlock = fitUpdatesBlock.subString(0,fitUpdRoom - 1) + "…";
 		}
@@ -287,10 +283,8 @@ if(op == "dupjoin")
 	return {"type":"message_edit","text":"*" + tTitle + "*\nAdded to the existing ticket. You'll get its updates here.","card":{"title":"Bug reported","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
 }
 
-// ================= Its a different bug: file and route it =================
 if(op == "dupnew")
 {
-	// remember it for future duplicate checks
 	if(svc != null && indexer.get("url") != null && indexer.get("secret") != null)
 	{
 		try
@@ -320,7 +314,6 @@ if(op == "dupnew")
 			info "could not store the ticket for duplicate checks";
 		}
 	}
-	// the AI ranking was saved when the bug was filed
 	routeId = "";
 	candList = List();
 	declined = "";
@@ -365,8 +358,8 @@ if(op == "dupnew")
 	{
 		minConfidence = 60;
 	}
-	// ---- routing confidence: below the minimum, the team lead chooses the owner ----
-	// each candidate carries pct (confidence) and share; the first one also carries where (the AI view of the code)
+	// Below the minimum confidence, the team lead picks the owner instead.
+	// Candidates carry pct (confidence) and share. The first also carries where, the AI view of the code.
 	chosenPct = 100;
 	whereText = "";
 	confWho = "";
@@ -440,8 +433,8 @@ if(op == "dupnew")
 	tcReporter = reporter;
 	tcNotes = "";
 	tcAssignee = "";
-	// ---- ticket card layout: title and description as text, the rest as slides ----
-	// details holds the description, then sections that each start with a bold header such as *AI note:*
+	// Ticket card: title and description as text, everything else as slides.
+	// details is the description followed by sections like *AI note:* and *Likely files:*
 	tcAll = tDetails.toString();
 	tcParts = tcAll.toList("\n\n*");
 	tcDesc = "";
@@ -522,7 +515,7 @@ if(op == "dupnew")
 		tcNoteSlide.put("data",tcNote);
 		tcBaseSlides.add(tcNoteSlide);
 	}
-	// likely files: "path (lines 1-20)" per line, shown as GitHub links when the repository is known
+	// Each file line looks like "path (lines 1-20)". Link it when we know the repo.
 	tcFileItems = List();
 	tcFileLines = tcFileText.toList("\n");
 	for each tcLine in tcFileLines
@@ -575,7 +568,7 @@ if(op == "dupnew")
 		tcExtraSlide.put("data",tcExtra);
 		tcBaseSlides.add(tcExtraSlide);
 	}
-	// likely owners: who they are on GitHub and in Cliq; team leads also see each share of the code
+	// Team leads also see how much of the code each person wrote.
 	tcOwnerDev = List();
 	tcOwnerLead = List();
 	for each tcOc in candList
@@ -680,7 +673,7 @@ if(op == "dupnew")
 		zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
 		leadTitle = ticketId + " · Needs an owner";
 		leadText = cardText;
-		// ---- team lead card: routing confidence before the owners table ----
+		// Lead card: the confidence goes before the owners table.
 		tcConfRows = List();
 		if(lowConfidence)
 		{
@@ -708,7 +701,7 @@ if(op == "dupnew")
 			}
 			tcConfRows.add({"Where":tcWhere});
 		}
-		// who: a one-line verdict from the two strongest candidates
+		// Sum up the top two candidates in one line.
 		tcVerdict = "";
 		if(candList.size() > 0)
 		{
@@ -762,7 +755,7 @@ if(op == "dupnew")
 		leadButtons = List();
 		if(lowConfidence)
 		{
-			// a close call: one button per likely owner, then the usual choices
+			// Close call: let the lead pick from the likely owners.
 			leadTitle = ticketId + " · Who should own this?";
 			assignShown = 0;
 			candIndex = 0;
@@ -780,7 +773,7 @@ if(op == "dupnew")
 					{
 						acName = acName.getPrefix(" ");
 					}
-					// buttons fit about 20 characters: keep the name whole and shorten only long ones
+					// Buttons hold about 20 characters, so only really long names get shortened.
 					if(acName.length() > 13)
 					{
 						acName = acName.subString(0,12) + "…";
@@ -807,7 +800,7 @@ if(op == "dupnew")
 		}
 		else
 		{
-			// nobody owns it yet, so Not mine makes no sense on the team lead card
+			// Nobody owns it yet, so leave out Not mine.
 			for each b in openButtons
 			{
 				if(!b.get("key").startsWith("notmine-"))

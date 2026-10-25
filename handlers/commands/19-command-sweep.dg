@@ -1,5 +1,4 @@
-// /sweep  -  Execution Handler
-// Admins only. Opens the Sweep form: tick what to delete (tickets, repositories, developer links, administrators).
+// /sweep: admins choose what to delete.
 me = user.get("email").toLowerCase();
 admins = "";
 try
@@ -19,7 +18,6 @@ if(!adminList.contains(me))
 {
 	return {"text":"Only Conduit administrators can use /sweep."};
 }
-// ---- current counts, shown next to each box ----
 countStatuses = {"Open","In progress","Needs info","Fixed","Closed","Won't fix","Draft","Merged"};
 ticketCount = 0;
 for each countStatus in countStatuses
@@ -65,7 +63,7 @@ catch (err)
 	people = Map();
 }
 otherAdmins = adminList.size() - 1;
-// only what exists is offered
+// Only offer what actually exists.
 sweepOptions = List();
 if(ticketCount > 0)
 {

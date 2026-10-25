@@ -1,5 +1,4 @@
-// conduitsweepform  -  Form function (the Sweep form)
-// Checks the choice and returns a summary card. Nothing is deleted here; the Sweep now button does that.
+// conduitsweepform: checks the Sweep choice and shows a confirmation card. Nothing is deleted here.
 me = user.get("email").toLowerCase();
 admins = "";
 try
@@ -33,7 +32,6 @@ if(pickRepos && !pickTickets && hasTickets == "yes")
 {
 	return {"type":"form_error","text":"Repositories can only be swept together with Tickets.","inputs":{"items":"Tick Tickets as well, or untick Repositories"}};
 }
-// ---- what the Sweep now button will delete ----
 chosen = List();
 summaryRows = List();
 if(pickTickets)

@@ -1,5 +1,4 @@
-// conduitsweepaction  -  Button function (Sweep now)
-// Deletes what was chosen on the Sweep form. The choice travels in the button key: sweep~tickets,repos,links,admins
+// conduitsweepaction: the Sweep now button. Each card can run only once.
 me = user.get("email").toLowerCase();
 admins = "";
 try
@@ -103,7 +102,7 @@ if(indexerReady)
 resultRows = List();
 problems = "";
 
-// ---- tickets: every record and its routing record, 100 at a time ----
+// Tickets go 100 at a time, with their routing records.
 if(doTickets)
 {
 	sweepStatuses = {"Open","In progress","Needs info","Fixed","Closed","Won't fix","Draft","Merged"};
@@ -162,7 +161,6 @@ if(doTickets)
 	}
 }
 
-// ---- repositories: settings plus code index and ticket memory in the indexer ----
 if(doRepos)
 {
 	reposRemoved = 0;
@@ -188,7 +186,6 @@ if(doRepos)
 	resultRows.add({"Repositories removed":reposRemoved.toString()});
 }
 
-// ---- developer links ----
 if(doLinks)
 {
 	people = Map();
@@ -210,7 +207,7 @@ if(doLinks)
 	resultRows.add({"Developer links removed":linksRemoved.toString()});
 }
 
-// ---- administrators: only the person sweeping stays ----
+// Admins: only the person sweeping stays.
 if(doAdmins)
 {
 	adminsRemoved = admins.toList(",").size() - 1;

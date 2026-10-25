@@ -1,10 +1,8 @@
-// conduitreporemove  -  Form function (Remove repository)
-// Removes a project from Conduit and deletes its indexed code from Pinecone.
+// conduitreporemove: removes a project and deletes its index.
 values = form.get("values");
 servicename = values.get("servicename").get("value");
 me = user.get("email").toLowerCase();
 
-// ---- admin guard ----
 admins = "";
 try
 {
@@ -44,7 +42,6 @@ if(svc == null)
 repoText = svc.get("owner") + "/" + svc.get("repo");
 namespace = ifnull(svc.get("namespace"),"").toString();
 
-// ---- delete the indexed code from Pinecone ----
 indexer = Map();
 try
 {
@@ -97,7 +94,6 @@ else if(indexer.get("url") != null && indexer.get("secret") != null)
 	}
 }
 
-// ---- remove the project ----
 services.remove(servicename);
 dataMap = Map();
 dataMap.put("services",services.toString());

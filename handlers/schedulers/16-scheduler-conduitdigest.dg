@@ -1,9 +1,5 @@
-// Conduit daily digest  -  Scheduler Handler
-// Every weekday morning, each team lead gets a summary of their open tickets in Flux.
-// Schedulers run without a Cliq session: settings cant be read and database calls
-// need the conduitdata connection. Each tickets meta already names who it escalates
-// to (field 5: the team lead, or the admins when a project has no lead), so that is
-// who gets it in their digest.
+// Daily digest: each team lead gets a summary of their open tickets.
+// Schedulers run without a Cliq session, so settings cannot be read and database calls need conduitdata.
 botName = "flux";
 dbName = "conduittickets";
 nowMs = zoho.currenttime.toLong();
@@ -19,7 +15,7 @@ for each st in {"Open","In progress","Needs info","Fixed"}
 			try
 			{
 				meta = t.get("meta").toList();
-				// tickets from before reminders were added dont name a lead; skip them
+				// Very old tickets have no team lead saved, so skip them.
 				if(meta.size() >= 6)
 				{
 					severity = meta.get(0);
@@ -85,7 +81,7 @@ for each st in {"Open","In progress","Needs info","Fixed"}
 	}
 }
 
-// ---- one card per lead; nothing open means no message ----
+// One card per lead; nobody gets a message when nothing is open.
 for each lead in digest.keys()
 {
 	d = digest.get(lead);

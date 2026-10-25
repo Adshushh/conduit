@@ -1,11 +1,9 @@
-// conduitrepoadd  -  Form function (Add repository)
-// Checks the token can read the repo, saves the project, and starts indexing.
+// conduitrepoadd: checks the token, saves the project and starts indexing.
 values = form.get("values");
 servicename = values.get("servicename").toString().trim().toLowerCase().replaceAll("[^a-z0-9_-]","-");
 repoFull = values.get("repo").toString().trim();
 token = values.get("token").toString().trim();
 branchWanted = ifnull(values.get("branch"),"").toString().trim();
-// the team lead is picked from the organization
 leadRaw = ifnull(values.get("teamlead"),"").toString().trim();
 leadText = leadRaw;
 if(leadText.startsWith("["))
@@ -40,7 +38,6 @@ if(!teamLead.contains("@"))
 }
 me = user.get("email").toLowerCase();
 
-// ---- admin guard ----
 admins = "";
 try
 {
@@ -59,7 +56,6 @@ if(!admins.toList(",").contains(me))
 	return {"type":"form_error","text":"Only a Conduit admin can add a repo."};
 }
 
-// ---- owner/repo ----
 repoFull = repoFull.replaceAll("https://github.com/","").replaceAll("http://github.com/","").replaceAll("github.com/","");
 if(repoFull.endsWith(".git"))
 {
@@ -77,7 +73,6 @@ if(parts.size() != 2)
 owner = parts.get(0);
 repo = parts.get(1);
 
-// ---- verify the token against this exact repo ----
 repoResp = invokeurl
 [
 	url :"https://api.github.com/repos/" + owner + "/" + repo
@@ -120,7 +115,6 @@ if(branchWanted != "" && branchWanted != branch)
 	branch = branchWanted;
 }
 
-// ---- load, add, save ----
 services = Map();
 try
 {
@@ -134,7 +128,6 @@ catch (err)
 {
 	services = Map();
 }
-// ---- block duplicates ----
 if(services.containsKey(servicename))
 {
 	return {"type":"form_error","text":"A project named " + servicename + " already exists.","inputs":{"servicename":"Choose another name, or use Edit repo"}};
@@ -147,7 +140,7 @@ for each existingName in services.keys()
 		return {"type":"form_error","text":owner + "/" + repo + " is already connected as " + existingName + ".","inputs":{"repo":"Already connected"}};
 	}
 }
-// only members of this organization: ask Cliq for active users matching the email
+// Only people in this org can be added, so check the email with Cliq first.
 leadReached = false;
 memberProblem = "";
 memberEmail = teamLead;
@@ -190,7 +183,6 @@ if(memberProblem != "")
 }
 if(leadReached)
 {
-	// a short welcome from Flux
 	try
 	{
 		zoho.cliq.postToBot("flux",{"text":"You are the team lead for *" + servicename + "* (" + owner + "/" + repo + ") in Conduit. Bugs nobody owns yet will come to you.","userids":teamLead});
@@ -236,7 +228,6 @@ if(leadText == "")
 {
 	leadText = "Administrators";
 }
-// ---- ask the hosted indexer to index this repo ----
 indexState = "Not started";
 indexNote = "";
 autoText = "";
@@ -270,7 +261,7 @@ else
 		{
 			indexState = "In progress";
 			indexNote = "Indexing usually takes 1–2 minutes. Run /repo to check progress.";
-			// automatic re-index on push: on when GitHub accepted the webhook
+			// Auto re-index is on only if GitHub accepted the webhook.
 			try
 			{
 				indexReply = indexResp.get("responseText").toString().toMap();

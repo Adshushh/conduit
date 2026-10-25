@@ -1,9 +1,8 @@
-// /link  -  Execution Handler
-// Connects GitHub usernames to Cliq users, so bugs in someones code reach them.
-//   /link                     admins: every link, with Link / Unlink buttons; others: their own links
-//   /link <github>            admins: linked at once; others: sent to the admins for approval
-//   /link <github> <email>    admins only: link it to anyone
-//   /link remove <github>     unlink it (admins: any; others: only their own)
+// /link: connects GitHub accounts to Cliq users so bugs reach the right person.
+// /link                     admins see every link, others their own
+// /link <github>            admins link it at once, others ask the admins
+// /link <github> <email>    admins only: link it to someone else
+// /link remove <github>     admins remove any link, others only their own
 me = user.get("email").toLowerCase();
 admins = "";
 try
@@ -33,7 +32,6 @@ catch (err)
 	people = Map();
 }
 
-// ---- read the arguments ----
 argText = "";
 if(arguments != null)
 {
@@ -67,7 +65,6 @@ if(argText != "")
 	}
 }
 
-// ---- no username given: show links ----
 if(github == "")
 {
 	if(isAdmin)
@@ -106,7 +103,6 @@ if(github == "")
 	return {"text":"Bugs in code by these accounts are routed to you. Remove one with */link remove username*.","card":{"title":"Your GitHub links","theme":"modern-inline"},"slides":{{"type":"table","data":{"headers":{"GitHub user"},"rows":rows}}}};
 }
 
-// ---- /link remove <github> ----
 if(github.toLowerCase() == "remove")
 {
 	if(parts.size() < 2)
@@ -143,7 +139,6 @@ if(github.toLowerCase() == "remove")
 	return {"text":"New bugs in this account's code will no longer be routed to " + owner + ". Tickets they already have stay with them.","card":{"title":"GitHub account unlinked","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
 }
 
-// ---- checks ----
 if(github.length() > 100)
 {
 	return {"text":"That doesn't look like a GitHub username or commit email."};
@@ -175,7 +170,7 @@ if(current == target)
 	return {"text":github + " is already linked to " + target + "."};
 }
 
-// ---- not an admin: ask the admins to approve ----
+// Not an admin, so ask the admins to approve.
 if(!isAdmin)
 {
 	reqRows = List();
@@ -186,7 +181,7 @@ if(!isAdmin)
 		reqRows.add({"Currently linked to":current});
 	}
 	reqButtons = List();
-	// each request has its own id, so a decision on it is remembered even if it is asked again later
+	// Give each request an id so its decision is remembered.
 	reqId = zoho.currenttime.toLong().toString();
 	reqButtons.add({"label":"Approve","type":"+","key":"linkok~" + github + "~" + me + "~" + reqId,"action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 	reqButtons.add({"label":"Decline","type":"-","key":"linkno~" + github + "~" + me + "~" + reqId,"action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
@@ -221,10 +216,9 @@ if(!isAdmin)
 	return {"text":"Request sent to the Conduit admins. Flux will let you know once " + github + " is linked to you.","card":{"title":"Link requested","theme":"modern-inline"},"slides":{{"type":"label","data":{{"GitHub user":github},{"Status":"Waiting for approval"}}}}};
 }
 
-// ---- linking someone else: they must be a member of this organization ----
 if(target != me)
 {
-	// only members of this organization: ask Cliq for active users matching the email
+	// Only people in this org can be added, so check the email with Cliq first.
 	reached = false;
 	memberProblem = "";
 	memberEmail = target;
@@ -267,7 +261,6 @@ if(target != me)
 	}
 	if(reached)
 	{
-		// a short welcome from Flux
 		try
 		{
 			zoho.cliq.postToBot("flux",{"text":user.get("first_name") + " linked the GitHub account *" + github + "* to you. Bugs in code by this account will now be routed to you.","userids":target});
@@ -282,7 +275,6 @@ if(target != me)
 		return {"text":target + " isn't a member of this organization, so " + github + " can't be linked to them."};
 	}
 }
-// ---- save ----
 if(existingKey != "")
 {
 	people.remove(existingKey);

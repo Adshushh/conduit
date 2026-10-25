@@ -1,8 +1,7 @@
-// /repo  -  Execution Handler
-// Shows Conduits current setup and the admin menu.
+// /repo: setup and the admin menu.
 me = user.get("email").toLowerCase();
 
-// ---- who is an admin? The first person to run /repo becomes one ----
+// The first person to run /repo becomes an admin.
 admins = "";
 try
 {
@@ -26,7 +25,6 @@ if(!admins.toList(",").contains(me))
 	return {"text":"Only Conduit administrators can manage repositories."};
 }
 
-// ---- load what is saved so far ----
 services = Map();
 try
 {
@@ -80,11 +78,11 @@ catch (err)
 	routing = Map();
 }
 
-// ---- first run in a new org: connect to the hosted Conduit service ----
-// The org gets its own secret, so its code and tickets are kept apart from every other org.
+// First run in a new org: register with the hosted indexer.
+// Each org gets its own secret, so its code and tickets stay apart from every other org.
 // Admins who host their own indexer can still change the URL and secret in Settings.
 defaultUrl = "https://conduit-indexer-10137053285.development.catalystappsail.com";
-// the CONDUIT_REGISTER_KEY value from the indexer environment variables
+// Same value as CONDUIT_REGISTER_KEY on the indexer.
 registerKey = "PASTE_REGISTER_KEY";
 if(indexer.get("url") == null || indexer.get("secret") == null)
 {
@@ -115,7 +113,6 @@ if(indexer.get("url") == null || indexer.get("secret") == null)
 	}
 }
 
-// ---- indexer health ----
 indexerReady = indexer.get("url") != null && indexer.get("secret") != null;
 indexerState = "Not connected";
 aiState = "—";
@@ -150,7 +147,6 @@ if(indexerReady)
 	}
 }
 
-// ---- automatic reminders (the indexer ticks this workspace every few minutes) ----
 autoRemind = "off";
 try
 {
@@ -165,7 +161,6 @@ catch (err)
 	autoRemind = "off";
 }
 
-// ---- reminder interval ----
 remindHours = ifnull(routing.get("remindhours"),4).toString().toDecimal();
 remindMins = (remindHours * 60).round(0).toLong();
 remindLabel = remindHours + " hours";
@@ -178,7 +173,6 @@ else if(remindMins % 60 == 0)
 	remindLabel = (remindMins / 60) + " hours";
 }
 
-// ---- overview table ----
 rows = List();
 rows.add({"Indexer":indexerState});
 rows.add({"AI model":aiState});
@@ -196,7 +190,6 @@ rows.add({"Administrators":admins.replaceAll(",",", ")});
 slides = List();
 slides.add({"type":"label","title":"Overview","data":rows});
 
-// ---- repositories table ----
 if(services.size() > 0)
 {
 	repoRows = List();
@@ -228,7 +221,7 @@ if(services.size() > 0)
 					if(state == "ready")
 					{
 						indexText = "Indexed (" + ifnull(st.get("chunks"),0) + " chunks)";
-						// auto re-index on push, and when it last ran
+						// Show whether auto re-index is on and when it last ran.
 						autoInfo = st.get("auto_update");
 						if(autoInfo != null && ifnull(autoInfo.get("state"),"").toString() == "on")
 						{
@@ -289,7 +282,7 @@ buttons.add({"label":"Team leads","type":"+","key":"teamleads","action":{"type":
 buttons.add({"label":"Settings","type":"+","key":"settings","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 if(indexerReady)
 {
-	// opens the current state, so it stays accurate even on an old /repo card
+	// Show the current state, so an old /repo card is still right.
 	buttons.add({"label":"Reminders","type":"+","key":"reminders","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 }
 return {"text":"Manage repositories and settings.","card":{"title":"Conduit","theme":"modern-inline"},"slides":slides,"buttons":buttons};

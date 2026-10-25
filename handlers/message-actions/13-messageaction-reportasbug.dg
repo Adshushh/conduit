@@ -1,8 +1,5 @@
-// Report as bug  -  Message Action Handler
-// Turns any chat message into a bug report: opens the /bug form, filled in from the message.
-// The original poster becomes the reporter, and Flux replies under the original message.
+// Report as bug: turns a chat message into a bug report. Whoever wrote the message becomes the reporter.
 
-// ---- connected projects for the Project dropdown ----
 services = Map();
 try
 {
@@ -26,7 +23,6 @@ for each svcName in services.keys()
 	serviceOptions.add({"label":svcName,"value":svcName});
 }
 
-// ---- who wrote the message, and where ----
 msgText = ifnull(message.get("text"),"").toString().trim();
 sender = message.get("sender");
 senderName = "";
@@ -40,7 +36,7 @@ chatName = ifnull(chat.get("title"),"").toString();
 srcChat = ifnull(chat.get("id"),"").toString();
 srcMsg = ifnull(message.get("id"),"").toString();
 
-// ---- prefill: the first sentence as the title, the whole message as the description ----
+// Prefill: first sentence as the title, the whole message as the description.
 firstLine = msgText;
 if(firstLine.contains("\n"))
 {
@@ -87,8 +83,7 @@ inputs.add(projectInput);
 inputs.add({"type":"text","name":"title","label":"Title","placeholder":"Short summary of the problem","mandatory":true,"value":firstLine});
 inputs.add({"type":"textarea","name":"description","label":"Description","placeholder":"Steps to reproduce, expected and actual behaviour","mandatory":true,"value":descText});
 inputs.add({"type":"select","name":"severity","label":"Severity","placeholder":"Select severity","mandatory":true,"options":{{"label":"Blocker","value":"blocker"},{"label":"High","value":"high"},{"label":"Medium","value":"medium"},{"label":"Low","value":"low"}}});
-// remembered for the submit handler: the original poster gets the updates,
-// and Flux replies under the original message
+// The submit handler needs these to reply under the original message.
 inputs.add({"type":"hidden","name":"srcuser","value":senderEmail});
 inputs.add({"type":"hidden","name":"srcname","value":senderName});
 inputs.add({"type":"hidden","name":"srcchat","value":srcChat});

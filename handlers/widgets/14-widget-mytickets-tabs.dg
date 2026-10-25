@@ -1,5 +1,4 @@
-// My tickets widget  -  Tabs Handler
-// Everyone sees Assigned and Reported; team leads and admins also get Overview and Needs an owner.
+// My tickets widget: tabs. Leads and admins also get Overview and Needs an owner.
 me = user.get("email").toLowerCase();
 isLead = false;
 try

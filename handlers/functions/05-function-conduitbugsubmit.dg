@@ -1,5 +1,4 @@
-// conduitbugsubmit  -  Form function (files and routes a bug report)
-// Bug report -> the indexer service picks the code and ranks owners -> ticket -> Flux.
+// conduitbugsubmit: files a bug, finds who wrote the code and sends it to them.
 botName = "flux";
 dbName = "conduittickets";
 routeDb = "conduitroutes";
@@ -35,7 +34,7 @@ if(srcName == "")
 {
 	srcName = reporter;
 }
-// updates always go to the reporters Flux chat, never back into the channel the bug was filed from
+// Updates go to the reporter in Flux, never back to the channel.
 originChat = "dm";
 
 services = Map();
@@ -187,7 +186,6 @@ if(svc == null)
 owner = svc.get("owner");
 repo = svc.get("repo");
 
-// ---- 1. ask the service which code this is and who owns it ----
 result = Map();
 routeError = "";
 if(indexer.get("url") == null || indexer.get("secret") == null)
@@ -201,7 +199,7 @@ else
 	routeBody.put("namespace",svc.get("namespace"));
 	routeBody.put("token",svc.get("token"));
 	routeBody.put("ref",ifnull(svc.get("branch"),"").toString());
-	// one line only: the indexer rejects text with raw line breaks
+	// The indexer rejects raw line breaks, so flatten the text.
 	routeBody.put("title",bugTitle.replaceAll("\n"," ").replaceAll("\r"," ").replaceAll("\t"," "));
 	routeBody.put("description",bugDesc.replaceAll("\n"," ").replaceAll("\r"," ").replaceAll("\t"," "));
 	routeBody.put("severity",severity);
@@ -252,7 +250,6 @@ if(routeNotes.length() > 300)
 	routeNotes = routeNotes.subString(0,300);
 }
 
-// ---- 2. build and save the ticket ----
 linkedFiles = "";
 plainFiles = "";
 for each f in files
@@ -280,7 +277,7 @@ if(plainFiles != "")
 	details = details + "\n\n*Likely files:*\n" + plainFiles;
 }
 fitIn = details;
-// ---- fit the details into 990 characters: shorten the description and old updates, keep the files ----
+// details holds 990 characters. Trim the description and old updates first, never the file list.
 fitParts = fitIn.toString().toList("\n\n*");
 fitDesc = "";
 fitNote = "";
@@ -329,7 +326,7 @@ if(fitNote != "")
 	}
 	fitNoteBlock = "\n\n*AI note:* " + fitNote;
 }
-// updates: at least 300 characters, more when the description is short; drop the oldest first
+// Updates get at least 300 characters. When that is not enough, the oldest go first.
 fitDescLen = fitDesc.trim().length();
 if(fitDescLen > 400)
 {
@@ -359,7 +356,7 @@ for each fitU2 in fitUpdates
 }
 if(fitUpdatesBlock == "" && fitUpdates.size() > 0)
 {
-	// the newest update alone is too long: keep it, shortened
+	// Even the newest update is too long on its own, so trim it.
 	fitUpdatesBlock = fitUpdates.get(fitUpdates.size() - 1);
 	fitUpdatesBlock = fitUpdatesBlock.subString(0,fitUpdRoom - 1) + "…";
 }
@@ -445,7 +442,7 @@ if(qText != "")
 {
 	firstStatus = "Needs info";
 }
-// ---- ticket id: the project name and a running number, CANTEEN-1, CANTEEN-2, ... ----
+// Ticket ids are the project name plus a running number: CANTEEN-1, CANTEEN-2.
 // numbers are never reused, not even after /sweep
 counters = Map();
 try
@@ -468,7 +465,7 @@ if(counterText.matches("[0-9]{1,9}"))
 }
 idPrefix = svcName.toUpperCase();
 ticketId = idPrefix + "-" + nextNo.toString();
-// two reports filed at the same moment can read the same number: skip numbers already taken
+// Two reports at the same moment could get the same number, so skip any that are taken.
 idFree = false;
 for each idTry in {1,2,3,4,5}
 {
@@ -507,7 +504,7 @@ catch (err)
 	return {"text":"Couldn't save the ticket. Check that the conduittickets and conduitroutes databases exist with the right fields and are part of the extension."};
 }
 
-// ---- already reported? look for a matching open ticket ----
+// Check whether this bug is already being tracked.
 flatTitle = bugTitle.replaceAll("\n"," ").replaceAll("\r"," ").replaceAll("\t"," ");
 flatDesc = bugDesc.replaceAll("\n"," ").replaceAll("\r"," ").replaceAll("\t"," ");
 dupRec = "";
@@ -613,7 +610,7 @@ if(dupRec != "")
 	dupCard.remove("userids");
 	return dupCard;
 }
-// not a duplicate: remember it, so later reports of the same bug can be matched to it
+// Not a duplicate, so remember it for future reports.
 if(indexer.get("url") != null && indexer.get("secret") != null && svc.get("namespace") != null)
 {
 	try
@@ -638,10 +635,9 @@ if(indexer.get("url") != null && indexer.get("secret") != null && svc.get("names
 	}
 }
 
-// ---- reply under the original message so the team knows its tracked ----
 if(fromMessage)
 {
-	// show it as Flux, with Fluxs icon (served by the indexer, since Cliq needs a public image link)
+	// Post as Flux. Cliq needs a public image link, so the icon comes from the indexer.
 	fluxBot = {"name":"Flux"};
 	if(indexer.get("url") != null)
 	{
@@ -680,14 +676,13 @@ if(fromMessage)
 	}
 }
 
-// ---- what the reporter sees: only their ticket, no code or people ----
 reporterRows = List();
 reporterRows.add({"Ticket":ticketId});
 reporterRows.add({"Project":svcName});
 reporterRows.add({"Severity":severity});
 shotButton = {"label":"Add screenshots","type":"+","key":"attach-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}};
 
-// ---- 3a. the report is thin: ask the reporter first ----
+// The report is thin, so ask the reporter first.
 if(qText != "")
 {
 	qLines = "";
@@ -701,8 +696,7 @@ if(qText != "")
 	askButtons.add(shotButton);
 	reporterRows.add({"Status":"Waiting for your answers"});
 	askCard = {"text":"*" + shortTitle + "*\nA few details will help the right developer fix this faster:\n" + qLines,"card":{"title":"Bug reported","theme":"modern-inline"},"slides":{{"type":"label","data":reporterRows}},"buttons":askButtons};
-	// send the questions as a real Flux message (not a "only visible to you" reply),
-	// so the card can be updated once the reporter answers or routes it anyway
+	// Send this as a real Flux message so it can be updated later.
 	posted = true;
 	try
 	{
@@ -730,7 +724,6 @@ if(qText != "")
 	return askCard;
 }
 
-// ---- 3b. route it ----
 tTitle = shortTitle;
 tDetails = details;
 tSeverity = severity;
@@ -746,8 +739,8 @@ for each cand in candList
 		newAssignee = candEmail;
 	}
 }
-// ---- routing confidence: below the minimum, the team lead chooses the owner ----
-// each candidate carries pct (confidence) and share; the first one also carries where (the AI view of the code)
+// Below the minimum confidence, the team lead picks the owner instead.
+// Candidates carry pct (confidence) and share. The first also carries where, the AI view of the code.
 chosenPct = 100;
 whereText = "";
 confWho = "";
@@ -822,8 +815,8 @@ tcProjectName = svcName;
 tcReporter = reporterLine;
 tcNotes = routeNotes;
 tcAssignee = "";
-// ---- ticket card layout: title and description as text, the rest as slides ----
-// details holds the description, then sections that each start with a bold header such as *AI note:*
+// Ticket card: title and description as text, everything else as slides.
+// details is the description followed by sections like *AI note:* and *Likely files:*
 tcAll = tDetails.toString();
 tcParts = tcAll.toList("\n\n*");
 tcDesc = "";
@@ -904,7 +897,7 @@ if(tcNote != "")
 	tcNoteSlide.put("data",tcNote);
 	tcBaseSlides.add(tcNoteSlide);
 }
-// likely files: "path (lines 1-20)" per line, shown as GitHub links when the repository is known
+// Each file line looks like "path (lines 1-20)". Link it when we know the repo.
 tcFileItems = List();
 tcFileLines = tcFileText.toList("\n");
 for each tcLine in tcFileLines
@@ -957,7 +950,7 @@ if(tcExtra != "")
 	tcExtraSlide.put("data",tcExtra);
 	tcBaseSlides.add(tcExtraSlide);
 }
-// likely owners: who they are on GitHub and in Cliq; team leads also see each share of the code
+// Team leads also see how much of the code each person wrote.
 tcOwnerDev = List();
 tcOwnerLead = List();
 for each tcOc in candList
@@ -1056,7 +1049,7 @@ if(newAssignee != "")
 	{
 		zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":newAssignee});
 		routeOutcome = "Assigned to " + newAssignee;
-		// a blocker also alerts the team lead right away, so nothing critical goes unnoticed
+		// Blockers also alert the team lead straight away.
 		if(severityKey == "blocker" && !escalateTo.toLowerCase().contains(newAssignee))
 		{
 			try
@@ -1084,7 +1077,7 @@ if(newAssignee == "")
 	zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
 	leadTitle = ticketId + " · Needs an owner";
 	leadText = cardText;
-	// ---- team lead card: routing confidence before the owners table ----
+	// Lead card: the confidence goes before the owners table.
 	tcConfRows = List();
 	if(lowConfidence)
 	{
@@ -1112,7 +1105,7 @@ if(newAssignee == "")
 		}
 		tcConfRows.add({"Where":tcWhere});
 	}
-	// who: a one-line verdict from the two strongest candidates
+	// Sum up the top two candidates in one line.
 	tcVerdict = "";
 	if(candList.size() > 0)
 	{
@@ -1166,7 +1159,7 @@ if(newAssignee == "")
 	leadButtons = List();
 	if(lowConfidence)
 	{
-		// a close call: one button per likely owner, then the usual choices
+		// Close call: let the lead pick from the likely owners.
 		leadTitle = ticketId + " · Who should own this?";
 		assignShown = 0;
 		candIndex = 0;
@@ -1184,7 +1177,7 @@ if(newAssignee == "")
 				{
 					acName = acName.getPrefix(" ");
 				}
-				// buttons fit about 20 characters: keep the name whole and shorten only long ones
+				// Buttons hold about 20 characters, so only really long names get shortened.
 				if(acName.length() > 13)
 				{
 					acName = acName.subString(0,12) + "…";
@@ -1211,7 +1204,7 @@ if(newAssignee == "")
 	}
 	else
 	{
-		// nobody owns it yet, so Not mine makes no sense on the team lead card
+		// Nobody owns it yet, so leave out Not mine.
 		for each b in openButtons
 		{
 			if(!b.get("key").startsWith("notmine-"))
@@ -1251,7 +1244,7 @@ reporterButtons.add(shotButton);
 reporterCard = {"text":"*" + shortTitle + "*\nYou'll be notified here when a developer picks it up.","card":{"title":"Bug reported","theme":"modern-inline"},"slides":{{"type":"label","data":reporterRows}},"buttons":reporterButtons};
 if(fromMessage)
 {
-	// from a chat message: the reporter gets their card in Flux, the person who clicked gets a banner
+	// From a chat message: the reporter gets the card in Flux, whoever clicked gets a banner.
 	if(onBehalf)
 	{
 		reporterCard.put("text","*" + shortTitle + "*\n" + clickerName + " reported this from your message. You'll be notified here when a developer picks it up.");

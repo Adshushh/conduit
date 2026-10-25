@@ -1,5 +1,4 @@
-// /bug  -  Execution Handler
-// Opens the bug report form.
+// /bug: opens the bug report form.
 services = Map();
 try
 {

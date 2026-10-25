@@ -1,5 +1,4 @@
-// conduitrepomenu  -  Button function (buttons on the /repo card)
-// Opens the form for the button clicked on the /repo card.
+// conduitrepomenu: every button on the /repo card, plus link request approvals.
 key = arguments.get("key");
 
 services = Map();
@@ -21,7 +20,7 @@ for each svcName in services.keys()
 	options.add({"label":svcName,"value":svcName});
 }
 
-// ---- link requests from /link: Approve or Decline (admins only) ----
+// Approve or Decline on a /link request.
 if(key.startsWith("linkok~") || key.startsWith("linkno~"))
 {
 	me = user.get("email").toLowerCase();
@@ -76,7 +75,7 @@ if(key.startsWith("linkok~") || key.startsWith("linkno~"))
 	rows = List();
 	rows.add({"GitHub user":github});
 	rows.add({"Cliq user":requester});
-	// every admin gets this card: whoever decides first wins, the rest see the decision
+	// Every admin gets this card. The first decision counts; later clicks just see it.
 	reqId = "";
 	if(reqParts.size() > 3)
 	{
@@ -102,7 +101,7 @@ if(key.startsWith("linkok~") || key.startsWith("linkno~"))
 		rows.add({"Status":pastDecision});
 		return {"type":"message_edit","text":"This request was already handled.","card":{"title":"Link request","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
 	}
-	// keep the list small: forget decisions older than 30 days
+	// Forget decisions older than 30 days.
 	freshDecisions = Map();
 	for each dk in decisions.keys()
 	{
@@ -158,7 +157,6 @@ if(key.startsWith("linkok~") || key.startsWith("linkno~"))
 	return {"type":"message_edit","text":"Request approved.","card":{"title":"Link request","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
 }
 
-// ---- Reminders button on /repo: show the current state with the matching action ----
 if(key == "reminders")
 {
 	autoRemind = "off";
@@ -188,7 +186,7 @@ if(key == "reminders")
 	return {"text":remindText,"card":{"title":"Reminders","theme":"modern-inline"},"buttons":remindButtons};
 }
 
-// ---- automatic reminders: hand Conduits indexer a token for this workspace ----
+// Reminders: give the indexer a token so it can ping this workspace.
 if(key == "remindon" || key == "remindoff")
 {
 	me = user.get("email").toLowerCase();
@@ -258,9 +256,7 @@ if(key == "remindon" || key == "remindoff")
 		zoho.cliq.extension.setProperties({"autoremind":"off"});
 		return {"type":"banner","text":"Automatic reminders are off.","status":"success"};
 	}
-	// This extensions incoming webhook endpoint: My Extensions -> Conduit -> Connectors ->
-	// Incoming Webhook Endpoints. Paste the Sandbox endpoint while testing and the
-	// Marketplace endpoint before publishing (see the build guide, steps 12 and 14).
+	// The Marketplace incoming webhook URL, from My Extensions -> Conduit -> Connectors.
 	endpoint = "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=PASTE_APP_KEY";
 	if(endpoint.contains("PASTE_"))
 	{
@@ -436,7 +432,6 @@ if(key == "settings")
 	inputs.add(urlInput);
 	inputs.add({"label":"Indexer secret","name":"indexersecret","type":"text","placeholder":secretHint,"mandatory":false});
 	inputs.add({"label":"Reminder interval (hours)","name":"remindhours","type":"text","placeholder":"4","mandatory":true,"value":remindNow});
-	// bugs routed with less confidence than this go to the team lead to decide
 	confidenceInput = Map();
 	confidenceInput.put("label","Minimum routing confidence (%)");
 	confidenceInput.put("name","minconfidence");
@@ -446,7 +441,6 @@ if(key == "settings")
 	confidenceInput.put("mandatory",true);
 	confidenceInput.put("value",confidenceNow);
 	inputs.add(confidenceInput);
-	// administrators: pick people from the organization instead of typing emails
 	me = user.get("email").toLowerCase();
 	adminsLower = admins.toLowerCase();
 	adminList = adminsLower.toList(",");
@@ -525,7 +519,6 @@ if(key == "people" || key == "peoplelink" || key == "peopleunlink")
 		inputs.add({"label":"Developer","name":"github","type":"select","placeholder":"Select a developer","mandatory":true,"options":devOptions});
 		return {"type":"form","title":"Unlink developer","name":"unlinkdev","button_label":"Unlink","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
 	}
-	// list everyone who is linked, with Link / Unlink buttons
 	devButtons = List();
 	devButtons.add({"label":"Link developer","type":"+","key":"peoplelink","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 	devButtons.add({"label":"Unlink developer","type":"-","key":"peopleunlink","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});

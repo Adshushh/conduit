@@ -1,8 +1,4 @@
-// conduitformsubmit  -  Form function (settings, developer links, ticket notes)
-// One handler for several forms, told apart by the form name:
-//   settings    -> indexer, reminders, admins
-//   linkdev     -> GitHub author -> Cliq user
-//   ticketnote  -> Wont fix, Forward, Need info, Answer on a ticket
+// conduitformsubmit: one handler for several forms, told apart by their name.
 botName = "flux";
 dbName = "conduittickets";
 routeDb = "conduitroutes";
@@ -33,7 +29,6 @@ if(formName == "settings")
 	{
 		return {"type":"form_error","text":"Only a Conduit admin can change settings."};
 	}
-	// start from the current admins, add the people picked, drop the one chosen for removal
 	adminList = List();
 	for each a in admins.toList(",")
 	{
@@ -80,7 +75,7 @@ if(formName == "settings")
 			{
 				if(!adminList.contains(email))
 				{
-					// only members of this organization: ask Cliq for active users matching the email
+					// Only people in this org can be added, so check the email with Cliq first.
 					adminReached = false;
 					memberProblem = "";
 					memberEmail = email;
@@ -123,7 +118,6 @@ if(formName == "settings")
 					}
 					if(adminReached)
 					{
-						// a short welcome from Flux
 						try
 						{
 							zoho.cliq.postToBot(botName,{"text":myName + " made you a Conduit administrator. Run /repo to manage repositories and settings.","userids":email});
@@ -244,7 +238,7 @@ if(formName == "settings")
 	}
 	dataMap = Map();
 	dataMap.put("admins",newAdmins);
-	// keep any other routing settings and replace only the two on this form
+	// Keep other routing settings and change only the ones on this form.
 	routing = Map();
 	try
 	{
@@ -269,7 +263,6 @@ if(formName == "settings")
 	}
 	zoho.cliq.extension.setProperties(dataMap);
 
-	// ---- reply as a clean summary card ----
 	remindMins = (remindHours * 60).round(0).toLong();
 	remindLabel = remindHours + " hours";
 	if(remindMins < 60)
@@ -336,7 +329,6 @@ else if(formName == "linkdev")
 	{
 		github = github.toLowerCase();
 	}
-	// the Cliq user is picked from the organization, so only members can be linked
 	personRaw = ifnull(values.get("email"),"").toString().trim();
 	personText = personRaw;
 	if(personText.startsWith("["))
@@ -396,7 +388,7 @@ else if(formName == "linkdev")
 	{
 		people.remove(existingKey);
 	}
-	// only members of this organization: ask Cliq for active users matching the email
+	// Only people in this org can be added, so check the email with Cliq first.
 	devReached = false;
 	memberProblem = "";
 	memberEmail = email;
@@ -439,7 +431,6 @@ else if(formName == "linkdev")
 	}
 	if(devReached)
 	{
-		// a short welcome from Flux
 		try
 		{
 			zoho.cliq.postToBot(botName,{"text":myName + " linked the GitHub account *" + github + "* to you. Bugs in code by this account will now be routed to you.","userids":email});
@@ -506,7 +497,7 @@ else if(formName == "teamleads")
 			oldLead = ifnull(leadSvc.get("teamlead"),"").toString().toLowerCase();
 			if(newLead != oldLead)
 			{
-				// only members of this organization: ask Cliq for active users matching the email
+				// Only people in this org can be added, so check the email with Cliq first.
 				reached = false;
 				memberProblem = "";
 				memberEmail = newLead;
@@ -549,7 +540,6 @@ else if(formName == "teamleads")
 				}
 				if(reached)
 				{
-					// a short welcome from Flux
 					try
 					{
 						zoho.cliq.postToBot(botName,{"text":"You are now the team lead for *" + leadProject + "* in Conduit. Bugs nobody owns yet will come to you.","userids":newLead});
@@ -629,7 +619,7 @@ else if(formName == "unlinkdev")
 else if(formName == "ticketnote")
 {
 	ticketKey = values.get("ticket").toString().toList("-");
-	// the card that opened this form (chat id | message id), so it can be updated
+	// msgref is chat id | message id of the card that opened this form.
 	msgChat = "";
 	msgId = "";
 	msgRef = ifnull(values.get("msgref"),"").toString();
@@ -652,13 +642,13 @@ else if(formName == "ticketnote")
 	assignee = ifnull(ticket.get("assignee"),"unassigned");
 	tTitle = ticket.get("title");
 	tDetails = ifnull(ticket.get("details"),"");
-	// meta = severity,service,origin chat id,reporter email
+	// meta: severity, project, chat, reporter, escalate to, reminder hours, followers
 	meta = ticket.get("meta").toList();
 	tSeverity = meta.get(0);
 	tService = meta.get(1);
 	originChat = meta.get(2);
 	reporter = meta.get(3);
-	// people who reported the same bug and joined this ticket (meta field 7)
+	// Field 7 lists people who reported the same bug and joined this ticket.
 	followers = "";
 	if(meta.size() > 6)
 	{
@@ -724,8 +714,8 @@ else if(formName == "ticketnote")
 	tcReporter = reporter;
 	tcNotes = "";
 	tcAssignee = assignee;
-	// ---- ticket card layout: title and description as text, the rest as slides ----
-	// details holds the description, then sections that each start with a bold header such as *AI note:*
+	// Ticket card: title and description as text, everything else as slides.
+	// details is the description followed by sections like *AI note:* and *Likely files:*
 	tcAll = tDetails.toString();
 	tcParts = tcAll.toList("\n\n*");
 	tcDesc = "";
@@ -806,7 +796,7 @@ else if(formName == "ticketnote")
 		tcNoteSlide.put("data",tcNote);
 		tcBaseSlides.add(tcNoteSlide);
 	}
-	// likely files: "path (lines 1-20)" per line, shown as GitHub links when the repository is known
+	// Each file line looks like "path (lines 1-20)". Link it when we know the repo.
 	tcFileItems = List();
 	tcFileLines = tcFileText.toList("\n");
 	for each tcLine in tcFileLines
@@ -859,7 +849,7 @@ else if(formName == "ticketnote")
 		tcExtraSlide.put("data",tcExtra);
 		tcBaseSlides.add(tcExtraSlide);
 	}
-	// likely owners: who they are on GitHub and in Cliq; team leads also see each share of the code
+	// Team leads also see how much of the code each person wrote.
 	tcOwnerDev = List();
 	tcOwnerLead = List();
 	for each tcOc in candList
@@ -943,7 +933,7 @@ else if(formName == "ticketnote")
 	{
 		return {"type":"form_error","text":ticketId + " was merged into another ticket."};
 	}
-	// the form may have been open a while: make sure the ticket still fits this action
+	// The form may have sat open for a while, so check the ticket again.
 	if(op == "wontfix" || op == "forward" || op == "needinfo")
 	{
 		if(assignee != me && assignee != "unassigned")
@@ -1029,7 +1019,7 @@ else if(formName == "ticketnote")
 			}
 		}
 		editMsg = {"text":cardInfo + "\n\n🚫 *Closed as won't fix by you.*\n*Reason:* " + note,"card":{"title":ticketId + " · Won't fix","theme":"modern-inline"},"slides":tcSlides};
-		// update the card that opened this form: keep the bug details, drop the buttons
+		// Refresh the card that opened this form so its buttons go away.
 		if(msgChat != "" && msgId != "")
 		{
 			editOk = false;
@@ -1094,7 +1084,6 @@ else if(formName == "ticketnote")
 		{
 			return {"type":"form_error","text":"Couldn't read the email of the selected person (" + fwdRaw + ").","inputs":{"email":"Choose the person again"}};
 		}
-		// only members of this organization
 		fwdMember = false;
 		memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(newAssignee);
 		memberResp = invokeurl
@@ -1205,7 +1194,7 @@ else if(formName == "ticketnote")
 			}
 		}
 		editMsg = {"text":cardInfo + "\n\n↪️ *Forwarded to " + newAssignee + ".*","card":{"title":ticketId + " · Forwarded","theme":"modern-inline"},"slides":tcSlides};
-		// update the card that opened this form: keep the bug details, drop the buttons
+		// Refresh the card that opened this form so its buttons go away.
 		if(msgChat != "" && msgId != "")
 		{
 			editOk = false;
@@ -1276,7 +1265,7 @@ else if(formName == "ticketnote")
 			}
 		}
 		editMsg = {"text":cardInfo + "\n\n❓ *Question sent to the reporter:* " + note + "\nYou'll get their answer here.","card":{"title":ticketId + " · Waiting for reporter","theme":"modern-inline"},"slides":tcSlides};
-		// update the card that opened this form: keep the bug details, drop the buttons
+		// Refresh the card that opened this form so its buttons go away.
 		if(msgChat != "" && msgId != "")
 		{
 			editOk = false;
@@ -1334,7 +1323,7 @@ else if(formName == "ticketnote")
 		}
 		tDetails = tDetails + "\n\n*Reporter added:*\n" + answers;
 		fitIn = tDetails;
-		// ---- fit the details into 990 characters: shorten the description and old updates, keep the files ----
+		// details holds 990 characters. Trim the description and old updates first, never the file list.
 		fitParts = fitIn.toString().toList("\n\n*");
 		fitDesc = "";
 		fitNote = "";
@@ -1383,7 +1372,7 @@ else if(formName == "ticketnote")
 			}
 			fitNoteBlock = "\n\n*AI note:* " + fitNote;
 		}
-		// updates: at least 300 characters, more when the description is short; drop the oldest first
+		// Updates get at least 300 characters. When that is not enough, the oldest go first.
 		fitDescLen = fitDesc.trim().length();
 		if(fitDescLen > 400)
 		{
@@ -1413,7 +1402,7 @@ else if(formName == "ticketnote")
 		}
 		if(fitUpdatesBlock == "" && fitUpdates.size() > 0)
 		{
-			// the newest update alone is too long: keep it, shortened
+			// Even the newest update is too long on its own, so trim it.
 			fitUpdatesBlock = fitUpdates.get(fitUpdates.size() - 1);
 			fitUpdatesBlock = fitUpdatesBlock.subString(0,fitUpdRoom - 1) + "…";
 		}
@@ -1474,7 +1463,7 @@ else if(formName == "ticketnote")
 					routeBody.put("namespace",svc.get("namespace"));
 					routeBody.put("token",svc.get("token"));
 					routeBody.put("title",tTitle);
-					// one line only: the indexer rejects text with raw line breaks
+					// The indexer rejects raw line breaks, so flatten the text.
 					routeBody.put("description",tDetails.replaceAll("\n"," ").replaceAll("\r"," ").replaceAll("\t"," "));
 					routeBody.put("severity",tSeverity);
 					routeBody.put("people",people);
@@ -1543,9 +1532,9 @@ else if(formName == "ticketnote")
 					info "re-route failed; using the first ranking";
 				}
 			}
-			// the reporter added details and routing ran again: lay the card out again
-			// ---- ticket card layout: title and description as text, the rest as slides ----
-			// details holds the description, then sections that each start with a bold header such as *AI note:*
+			// The details changed and routing ran again, so rebuild the card.
+			// Ticket card: title and description as text, everything else as slides.
+			// details is the description followed by sections like *AI note:* and *Likely files:*
 			tcAll = tDetails.toString();
 			tcParts = tcAll.toList("\n\n*");
 			tcDesc = "";
@@ -1626,7 +1615,7 @@ else if(formName == "ticketnote")
 				tcNoteSlide.put("data",tcNote);
 				tcBaseSlides.add(tcNoteSlide);
 			}
-			// likely files: "path (lines 1-20)" per line, shown as GitHub links when the repository is known
+			// Each file line looks like "path (lines 1-20)". Link it when we know the repo.
 			tcFileItems = List();
 			tcFileLines = tcFileText.toList("\n");
 			for each tcLine in tcFileLines
@@ -1679,7 +1668,7 @@ else if(formName == "ticketnote")
 				tcExtraSlide.put("data",tcExtra);
 				tcBaseSlides.add(tcExtraSlide);
 			}
-			// likely owners: who they are on GitHub and in Cliq; team leads also see each share of the code
+			// Team leads also see how much of the code each person wrote.
 			tcOwnerDev = List();
 			tcOwnerLead = List();
 			for each tcOc in candList
@@ -1767,8 +1756,8 @@ else if(formName == "ticketnote")
 			{
 				minConfidence = 60;
 			}
-			// ---- routing confidence: below the minimum, the team lead chooses the owner ----
-			// each candidate carries pct (confidence) and share; the first one also carries where (the AI view of the code)
+			// Below the minimum confidence, the team lead picks the owner instead.
+			// Candidates carry pct (confidence) and share. The first also carries where, the AI view of the code.
 			chosenPct = 100;
 			whereText = "";
 			confWho = "";
@@ -1879,7 +1868,7 @@ else if(formName == "ticketnote")
 				zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
 				leadTitle = ticketId + " · Needs an owner";
 				leadText = cardText;
-				// ---- team lead card: routing confidence before the owners table ----
+				// Lead card: the confidence goes before the owners table.
 				tcConfRows = List();
 				if(lowConfidence)
 				{
@@ -1907,7 +1896,7 @@ else if(formName == "ticketnote")
 					}
 					tcConfRows.add({"Where":tcWhere});
 				}
-				// who: a one-line verdict from the two strongest candidates
+				// Sum up the top two candidates in one line.
 				tcVerdict = "";
 				if(candList.size() > 0)
 				{
@@ -1961,7 +1950,7 @@ else if(formName == "ticketnote")
 				leadButtons = List();
 				if(lowConfidence)
 				{
-					// a close call: one button per likely owner, then the usual choices
+					// Close call: let the lead pick from the likely owners.
 					leadTitle = ticketId + " · Who should own this?";
 					assignShown = 0;
 					candIndex = 0;
@@ -1979,7 +1968,7 @@ else if(formName == "ticketnote")
 							{
 								acName = acName.getPrefix(" ");
 							}
-							// buttons fit about 20 characters: keep the name whole and shorten only long ones
+							// Buttons hold about 20 characters, so only really long names get shortened.
 							if(acName.length() > 13)
 							{
 								acName = acName.subString(0,12) + "…";
@@ -2006,7 +1995,7 @@ else if(formName == "ticketnote")
 				}
 				else
 				{
-					// nobody owns it yet, so Not mine makes no sense on the team lead card
+					// Nobody owns it yet, so leave out Not mine.
 					for each b in openButtons
 					{
 						if(!b.get("key").startsWith("notmine-"))
@@ -2053,7 +2042,7 @@ else if(formName == "ticketnote")
 			shotButtons = List();
 			shotButtons.add({"label":"Add screenshots","type":"+","key":"attach-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 			editMsg = {"text":"*" + tTitle + "*\nThanks for the details. You'll be notified here when a developer picks it up.","card":{"title":"Bug reported","theme":"modern-inline"},"slides":{{"type":"label","data":rRows}},"buttons":shotButtons};
-			// update the card that opened this form: keep the bug details, drop the buttons
+			// Refresh the card that opened this form so its buttons go away.
 			if(msgChat != "" && msgId != "")
 			{
 				editOk = false;
@@ -2084,7 +2073,7 @@ else if(formName == "ticketnote")
 			return {"text":"Thanks! " + ticketId + " has been sent to the team. You'll be notified here when a developer picks it up."};
 		}
 
-		// a developer asked: give the answer back to them
+		// A developer asked, so send the answer back to them.
 		previous = "Open";
 		if(pending.startsWith("assignee:"))
 		{
@@ -2134,7 +2123,7 @@ else if(formName == "ticketnote")
 			delivered = false;
 		}
 		editMsg = {"text":"❓ Question about " + label + ":\n" + questions + "\n\n💬 *Answered.* Your answer was sent to the developer."};
-		// update the card that opened this form: keep the bug details, drop the buttons
+		// Refresh the card that opened this form so its buttons go away.
 		if(msgChat != "" && msgId != "")
 		{
 			editOk = false;

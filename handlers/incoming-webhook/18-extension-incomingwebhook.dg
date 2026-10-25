@@ -1,14 +1,9 @@
-// Conduit extension  -  Incoming Webhook Handler
-// The indexer ticks every workspace that turned on reminders (/repo -> Turn on reminders)
-// through this endpoint. It reminds people about tickets nobody has acted on, and moves
-// silent tickets to the next developer. Same checks as the Flux bots webhook.
+// Incoming webhook: the indexer calls this to send reminders and move silent tickets on.
 botName = "flux";
 dbName = "conduittickets";
 routeDb = "conduitroutes";
 nowMs = zoho.currenttime.toLong();
-// Webhooks run without a Cliq session: settings cant be read here and database
-// calls need the conduitdata connection. Each ticket carries what reminders need
-// in its meta field: severity,project,chat,reporter,escalate-to,remind-hours.
+// Webhooks run without a Cliq session, so settings cannot be read and database calls need conduitdata.
 data = Map();
 try
 {
@@ -23,7 +18,7 @@ if(data.get("action") != "tick")
 	return Map();
 }
 
-// unowned bugs are collected per team lead and sent as one message at the end
+// Unowned bugs are collected per team lead and sent as one message at the end.
 leadDigest = Map();
 maxLeadReminders = 3;
 statusList = {"Open","Needs info"};
@@ -48,7 +43,7 @@ for each wanted in statusList
 				originChat = meta.get(2);
 				reporter = meta.get(3);
 				label = ticketId + " (" + tTitle + ")";
-				// tickets made before reminders were added have no escalation info; skip them
+				// Very old tickets have no team lead saved, so skip them.
 				if(meta.size() < 6)
 				{
 					continue;
@@ -79,8 +74,8 @@ for each wanted in statusList
 					tcReporter = reporter;
 					tcNotes = "";
 					tcAssignee = assignee;
-					// ---- ticket card layout: title and description as text, the rest as slides ----
-					// details holds the description, then sections that each start with a bold header such as *AI note:*
+					// Ticket card: title and description as text, everything else as slides.
+					// details is the description followed by sections like *AI note:* and *Likely files:*
 					tcAll = tDetails.toString();
 					tcParts = tcAll.toList("\n\n*");
 					tcDesc = "";
@@ -161,7 +156,7 @@ for each wanted in statusList
 						tcNoteSlide.put("data",tcNote);
 						tcBaseSlides.add(tcNoteSlide);
 					}
-					// likely files: "path (lines 1-20)" per line, shown as GitHub links when the repository is known
+					// Each file line looks like "path (lines 1-20)". Link it when we know the repo.
 					tcFileItems = List();
 					tcFileLines = tcFileText.toList("\n");
 					for each tcLine in tcFileLines
@@ -214,7 +209,7 @@ for each wanted in statusList
 						tcExtraSlide.put("data",tcExtra);
 						tcBaseSlides.add(tcExtraSlide);
 					}
-					// likely owners: who they are on GitHub and in Cliq; team leads also see each share of the code
+					// Team leads also see how much of the code each person wrote.
 					tcOwnerDev = List();
 					tcOwnerLead = List();
 					for each tcOc in candList
@@ -315,8 +310,7 @@ for each wanted in statusList
 						}
 						else if(assignee == "unassigned")
 						{
-							// nobody owns it yet: remind the team lead every interval, at most 3 times,
-							// in one grouped message per lead; after that it only shows in the daily digest
+							// Nobody owns it: remind the lead up to 3 times, then leave it to the daily digest.
 							if(status == "Open" && reminders < maxLeadReminders)
 							{
 								nagCount = reminders + 1;
@@ -369,7 +363,7 @@ for each wanted in statusList
 						}
 						else
 						{
-							// reminded once already and still silent: move on
+							// Already reminded and still silent, so move it on.
 							silent = assignee;
 							declined = declined + "," + silent;
 							newAssignee = "";
@@ -487,7 +481,6 @@ for each wanted in statusList
 		}
 	}
 }
-// ---- one message per team lead with every unowned bug that is due ----
 for each leadKey in leadDigest.keys()
 {
 	dueLines = leadDigest.get(leadKey);

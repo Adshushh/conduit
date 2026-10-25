@@ -231,9 +231,9 @@ The Deluge source lives in `handlers/`, numbered to match the component table in
 | `incoming-webhook/` | 18 |
 
 **Placeholders.** Fill these in inside Cliq after pasting. Never commit the real values.
-- `01` line 223: `PASTE_APP_KEY` (Marketplace incoming-webhook app key)
-- `10` line 88: `PASTE_REGISTER_KEY`
-- `17` line 8: `PASTE_APP_KEY` (extension app key)
+- `01` line 260: `PASTE_APP_KEY` (Marketplace incoming-webhook app key)
+- `10` line 86: `PASTE_REGISTER_KEY`
+- `17` line 4: `PASTE_APP_KEY` (extension app key)
 
 The extension also needs the `conduittickets` and `conduitroutes` databases, and the `conduitcliq`, `conduitdata` and `conduitmsg` connections. `CLAUDE.md` lists their fields and scopes. The published bot's unique name is `flux`. In the sandbox it's `conduitflux`, so Flux cards fail in the sandbox.
 

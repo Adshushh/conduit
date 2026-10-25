@@ -1,6 +1,4 @@
-// conduitticketaction  -  Button function (buttons on ticket cards)
-// Every button on a ticket. The button key is "<action>-<record id>",
-// except Assign to: "assignto-<record id>-<position in the candidate list>".
+// conduitticketaction: every button on a ticket card. Keys look like <action>-<record id>.
 botName = "flux";
 dbName = "conduittickets";
 routeDb = "conduitroutes";
@@ -36,13 +34,13 @@ status = ticket.get("status");
 assignee = ifnull(ticket.get("assignee"),"unassigned");
 tTitle = ticket.get("title");
 tDetails = ifnull(ticket.get("details"),"");
-// meta = severity,service,origin chat id,reporter email
+// meta: severity, project, chat, reporter, escalate to, reminder hours, followers
 meta = ticket.get("meta").toList();
 tSeverity = meta.get(0);
 tService = meta.get(1);
 originChat = meta.get(2);
 reporter = meta.get(3);
-// people who reported the same bug and joined this ticket (meta field 7)
+// Field 7 lists people who reported the same bug and joined this ticket.
 followers = "";
 if(meta.size() > 6)
 {
@@ -110,8 +108,8 @@ tcProjectName = tService;
 tcReporter = reporter;
 tcNotes = "";
 tcAssignee = assignee;
-// ---- ticket card layout: title and description as text, the rest as slides ----
-// details holds the description, then sections that each start with a bold header such as *AI note:*
+// Ticket card: title and description as text, everything else as slides.
+// details is the description followed by sections like *AI note:* and *Likely files:*
 tcAll = tDetails.toString();
 tcParts = tcAll.toList("\n\n*");
 tcDesc = "";
@@ -192,7 +190,7 @@ if(tcNote != "")
 	tcNoteSlide.put("data",tcNote);
 	tcBaseSlides.add(tcNoteSlide);
 }
-// likely files: "path (lines 1-20)" per line, shown as GitHub links when the repository is known
+// Each file line looks like "path (lines 1-20)". Link it when we know the repo.
 tcFileItems = List();
 tcFileLines = tcFileText.toList("\n");
 for each tcLine in tcFileLines
@@ -245,7 +243,7 @@ if(tcExtra != "")
 	tcExtraSlide.put("data",tcExtra);
 	tcBaseSlides.add(tcExtraSlide);
 }
-// likely owners: who they are on GitHub and in Cliq; team leads also see each share of the code
+// Team leads also see how much of the code each person wrote.
 tcOwnerDev = List();
 tcOwnerLead = List();
 for each tcOc in candList
@@ -331,7 +329,7 @@ if(status == "Merged")
 	return {"text":ticketId + " was merged into another ticket, so this card no longer applies."};
 }
 
-// ---- Assign to: the team lead picks the owner of a low-confidence bug ----
+// Assign: the team lead picks the owner of a low-confidence bug.
 // key: assignto-<record id>-<position in the candidate list>
 if(op == "assignto")
 {
@@ -430,7 +428,7 @@ if(op == "assignto")
 
 if(op == "attach")
 {
-	// the reporter picks which report their next screenshots belong to (valid 30 minutes)
+	// Screenshots sent to Flux in the next 30 minutes go to this report.
 	if(me != reporter)
 	{
 		return {"text":"Only the reporter can add screenshots to " + ticketId + "."};
@@ -669,7 +667,7 @@ else if(op == "wontfix" || op == "forward" || op == "needinfo")
 	{
 		return {"text":label + " is " + statusWords + ", so this can't be done now."};
 	}
-	// remember which card opened the form, so the form can update that card afterwards
+	// Remember this card so the form can update it afterwards.
 	msgRef = "";
 	try
 	{
@@ -895,8 +893,8 @@ else if(op == "answer" || op == "skip")
 		{
 			minConfidence = 60;
 		}
-		// ---- routing confidence: below the minimum, the team lead chooses the owner ----
-		// each candidate carries pct (confidence) and share; the first one also carries where (the AI view of the code)
+		// Below the minimum confidence, the team lead picks the owner instead.
+		// Candidates carry pct (confidence) and share. The first also carries where, the AI view of the code.
 		chosenPct = 100;
 		whereText = "";
 		confWho = "";
@@ -1007,7 +1005,7 @@ else if(op == "answer" || op == "skip")
 			zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
 			leadTitle = ticketId + " · Needs an owner";
 			leadText = cardText;
-			// ---- team lead card: routing confidence before the owners table ----
+			// Lead card: the confidence goes before the owners table.
 			tcConfRows = List();
 			if(lowConfidence)
 			{
@@ -1035,7 +1033,7 @@ else if(op == "answer" || op == "skip")
 				}
 				tcConfRows.add({"Where":tcWhere});
 			}
-			// who: a one-line verdict from the two strongest candidates
+			// Sum up the top two candidates in one line.
 			tcVerdict = "";
 			if(candList.size() > 0)
 			{
@@ -1089,7 +1087,7 @@ else if(op == "answer" || op == "skip")
 			leadButtons = List();
 			if(lowConfidence)
 			{
-				// a close call: one button per likely owner, then the usual choices
+				// Close call: let the lead pick from the likely owners.
 				leadTitle = ticketId + " · Who should own this?";
 				assignShown = 0;
 				candIndex = 0;
@@ -1107,7 +1105,7 @@ else if(op == "answer" || op == "skip")
 						{
 							acName = acName.getPrefix(" ");
 						}
-						// buttons fit about 20 characters: keep the name whole and shorten only long ones
+						// Buttons hold about 20 characters, so only really long names get shortened.
 						if(acName.length() > 13)
 						{
 							acName = acName.subString(0,12) + "…";
@@ -1134,7 +1132,7 @@ else if(op == "answer" || op == "skip")
 			}
 			else
 			{
-				// nobody owns it yet, so Not mine makes no sense on the team lead card
+				// Nobody owns it yet, so leave out Not mine.
 				for each b in openButtons
 				{
 					if(!b.get("key").startsWith("notmine-"))
@@ -1183,7 +1181,7 @@ else if(op == "answer" || op == "skip")
 		return {"type":"message_edit","text":"*" + tTitle + "*\nYou'll be notified here when a developer picks it up.","card":{"title":"Bug reported","theme":"modern-inline"},"slides":{{"type":"label","data":rRows}},"buttons":shotButtons};
 	}
 	qs = questions.toList(" | ");
-	// remember which card opened the form, so the form can update that card afterwards
+	// Remember this card so the form can update it afterwards.
 	msgRef = "";
 	try
 	{

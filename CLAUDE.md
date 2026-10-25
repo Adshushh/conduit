@@ -87,9 +87,9 @@ Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bun
 - **Extension properties:** `services` (project → {owner, repo, token, namespace, teamlead, branch}), `people` (GitHub name or commit email → Cliq email), `admins` (comma list), `indexer` ({url, secret}), `routing`, `autoremind`, `lastsweep`.
 
 ### Placeholders to fill when pasting
-- `01` line 223: `endpoint = "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=PASTE_APP_KEY";` — the Marketplace incoming-webhook app key. Redacted in git; fill it in when pasting.
-- `10` line 88: `registerKey = "PASTE_REGISTER_KEY";` — the real `CONDUIT_REGISTER_KEY`. New orgs can't register without it.
-- `17` line 8: `appKey = "PASTE_APP_KEY";` — the extension app key (Marketplace key for the published copy).
+- `01` line 260: `endpoint = "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=PASTE_APP_KEY";` — the Marketplace incoming-webhook app key. Redacted in git; fill it in when pasting.
+- `10` line 86: `registerKey = "PASTE_REGISTER_KEY";` — the real `CONDUIT_REGISTER_KEY`. New orgs can't register without it.
+- `17` line 4: `appKey = "PASTE_APP_KEY";` — the extension app key (Marketplace key for the published copy).
 
 ## Product rules (decided with the user)
 - **Only members of the org.** Every email entered (team lead, admins, linked developers, `/link name email`, Forward) is checked with Cliq's Users API: `GET https://cliq.zoho.com/api/v2/users?status=active&search=<email>` through connection `conduitcliq`, requiring an exact `email_id` match. People pickers (`native_select`, `data_source: contacts`) are used where possible.

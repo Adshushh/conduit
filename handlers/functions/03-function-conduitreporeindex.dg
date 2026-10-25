@@ -1,6 +1,4 @@
-// conduitreporeindex  -  Form function (Edit repository)
-// Changes a project branch or GitHub token, then rebuilds its index in the background.
-// Bugs keep routing with the old index until the new one is ready.
+// conduitreporeindex: the Edit repo form. Changes the branch or token and rebuilds the index in the background.
 values = form.get("values");
 pick = values.get("servicename").get("value").toString();
 servicename = pick;
@@ -23,7 +21,6 @@ if(teamLead != "" && !teamLead.contains("@"))
 }
 me = user.get("email").toLowerCase();
 
-// ---- admin guard ----
 admins = "";
 try
 {
@@ -67,12 +64,10 @@ tokenNote = "";
 
 if(token == "")
 {
-	// keep the saved token
 	token = svc.get("token");
 }
 else
 {
-	// ---- verify the new token against the same repo ----
 	repoResp = invokeurl
 	[
 		url :"https://api.github.com/repos/" + owner + "/" + repo
@@ -128,7 +123,6 @@ catch (err)
 {
 	indexer = Map();
 }
-// ---- ask the hosted indexer to index this repo ----
 indexState = "Not started";
 indexNote = "";
 autoText = "";
@@ -162,7 +156,7 @@ else
 		{
 			indexState = "In progress";
 			indexNote = "Indexing usually takes 1–2 minutes. Run /repo to check progress.";
-			// automatic re-index on push: on when GitHub accepted the webhook
+			// Auto re-index is on only if GitHub accepted the webhook.
 			try
 			{
 				indexReply = indexResp.get("responseText").toString().toMap();

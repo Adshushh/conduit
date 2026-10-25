@@ -1,10 +1,6 @@
-// Flux bot  -  Message Handler
-// Images sent to Flux are attached to one of the senders open bug reports and
-// forwarded to whoever is handling it. Anything else gets a short help reply.
+// Flux: images sent here are attached to one of your open reports. Anything else gets a short help reply.
 botName = "flux";
-// Cliq finds an extensions bot only when the request carries the extensions app key:
-// My Extensions -> Conduit -> Connectors -> App key. Sandbox key (starts with sbx-) while
-// testing, the Marketplace key before publishing (see the build guide, steps 12 and 14).
+// The Marketplace app key (My Extensions -> Conduit -> Connectors). Cliq needs it to find the bot.
 appKey = "PASTE_APP_KEY";
 // Your Cliq data centre: https://cliq.zoho.com for US accounts, https://cliq.zoho.in for India.
 cliqBase = "https://cliq.zoho.com";
@@ -17,7 +13,6 @@ if(attachments == null || attachments.toString() == "" || attachments.toString()
 	return {"text":"Hi " + user.get("first_name") + "! Type */bug* in any chat to report a bug.\nTo add screenshots to a report, tap *Add screenshots* on it and send the images here."};
 }
 
-// ---- the senders open reports, newest first ----
 openStates = {"Needs info","Open","In progress","Fixed"};
 byId = Map();
 ticketIds = List();
@@ -43,7 +38,7 @@ if(ticketIds.size() == 0)
 }
 ticketIds = ticketIds.sort(false);
 
-// ---- which report? the one picked in the last 30 minutes, else the only one ----
+// Use the report picked in the last 30 minutes, or the only open one.
 attachMap = Map();
 try
 {
@@ -100,7 +95,7 @@ tTitle = ticket.get("title");
 tService = ticket.get("meta").toList().get(1);
 assignee = ifnull(ticket.get("assignee"),"unassigned");
 
-// ---- who receives it: the assignee, else the projects team lead, else the first admin ----
+// Send to the assignee, else the team lead, else the first admin.
 target = assignee;
 if(target == "unassigned")
 {
@@ -142,7 +137,6 @@ if(target == "")
 	return {"text":"Couldn't find anyone to send this to for " + ticketId + "."};
 }
 
-// ---- say what is coming, then forward each image as the bot ----
 zoho.cliq.postToBot(botName,{"text":"📎 *" + ticketId + "* · " + tTitle + "\nScreenshot from " + me,"userids":target});
 sent = 0;
 failed = "";
@@ -184,7 +178,7 @@ if(sent == 0)
 	return {"text":"Couldn't attach that to " + ticketId + "." + failed};
 }
 
-// ---- note it on the ticket, so anyone it moves to later knows screenshots exist ----
+// Note the screenshots on the ticket so whoever gets it later knows.
 details = ifnull(ticket.get("details"),"").toString();
 if(!details.contains("*Screenshots:*"))
 {
@@ -192,7 +186,7 @@ if(!details.contains("*Screenshots:*"))
 }
 details = details + names;
 fitIn = details;
-// ---- fit the details into 990 characters: shorten the description and old updates, keep the files ----
+// details holds 990 characters. Trim the description and old updates first, never the file list.
 fitParts = fitIn.toString().toList("\n\n*");
 fitDesc = "";
 fitNote = "";
@@ -241,7 +235,7 @@ if(fitNote != "")
 	}
 	fitNoteBlock = "\n\n*AI note:* " + fitNote;
 }
-// updates: at least 300 characters, more when the description is short; drop the oldest first
+// Updates get at least 300 characters. When that is not enough, the oldest go first.
 fitDescLen = fitDesc.trim().length();
 if(fitDescLen > 400)
 {
@@ -271,7 +265,7 @@ for each fitU2 in fitUpdates
 }
 if(fitUpdatesBlock == "" && fitUpdates.size() > 0)
 {
-	// the newest update alone is too long: keep it, shortened
+	// Even the newest update is too long on its own, so trim it.
 	fitUpdatesBlock = fitUpdates.get(fitUpdates.size() - 1);
 	fitUpdatesBlock = fitUpdatesBlock.subString(0,fitUpdRoom - 1) + "…";
 }

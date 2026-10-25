@@ -1,5 +1,4 @@
-// My tickets widget  -  View Handler
-// Tabs: overview (leads/admins), assigned (developer), reported (reporter), owner (leads/admins).
+// My tickets widget: the view.
 dbName = "conduittickets";
 me = user.get("email").toLowerCase();
 tab = "assigned";
@@ -10,7 +9,6 @@ if(target != null && target.containKey("id"))
 nowMs = zoho.currenttime.toLong();
 header = {"title":"My tickets","navigation":"new","buttons":{{"label":"Report a bug","type":"invoke.function","name":"conduitwidgetaction","id":"newbug"}}};
 
-// ---- who is a lead for which project ----
 admins = "";
 services = Map();
 try
@@ -41,7 +39,6 @@ for each svcName in services.keys()
 }
 sevIcon = {"Blocker":"🔴","High":"🟠","Medium":"🟡","Low":"⚪"};
 
-// ---- tickets: open ones always, finished ones too for the overview ----
 statuses = {"Open","In progress","Needs info","Fixed"};
 if(tab == "overview")
 {
@@ -68,7 +65,6 @@ for each st in statuses
 	}
 }
 
-// ---- sort them into the tabs ----
 assignedList = List();
 reportedList = List();
 ownerList = List();
@@ -115,7 +111,6 @@ if(isLead)
 	summary = summary + " · " + ownerList.size() + " need an owner";
 }
 
-// ================= Overview (leads and admins) =================
 if(tab == "overview")
 {
 	if(!isLead)
@@ -236,7 +231,6 @@ if(tab == "overview")
 	return {"type":"applet","data_type":"sections","sections":sections,"header":header};
 }
 
-// ================= Ticket lists =================
 pick = assignedList;
 emptyText = "Nothing is assigned to you right now.";
 if(tab == "reported")
@@ -285,7 +279,7 @@ for each t in pick
 		{
 			statusText = "Fixed, waiting for confirmation";
 		}
-		// age: older ids are BUG-yyMMddHHmmss and carry the time; newer ones (CANTEEN-1) use the record time
+		// Old ids (BUG-yyMMddHHmmss) carry the time; new ones use the record time.
 		ageText = "";
 		try
 		{
