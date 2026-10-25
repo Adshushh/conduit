@@ -7,6 +7,8 @@ Conduit routing: decide which code a bug is about and who should own it.
     3. Run git blame on the top 3 files (only the matched lines) and score each
        author: lines they own x file weight (3, 2, 1).
     4. Map authors to Cliq users through the "people" table Conduit keeps.
+       Owners named in the repo's CODEOWNERS file for a picked file get a bonus,
+       weighted like the file, so they count even when blame is a close call.
     5. Rate the confidence of each candidate, in two parts:
        where: how sure the AI is that the cause is in the files it picked
               (no AI: a middle value based on code search only)
@@ -14,8 +16,10 @@ Conduit routing: decide which code a bug is about and who should own it.
        Each candidate's confidence is the lower of the two. The extension compares
        it with the org's minimum and sends low-confidence bugs to the team lead.
 """
+import fnmatch
 import json
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -49,6 +53,12 @@ LLM_TIMEOUT = 10
 # "where" confidence for each level the AI can give
 CODE_CONFIDENCE = {"high": 90, "medium": 65, "low": 35}
 NO_AI_CONFIDENCE = 65
+# CODEOWNERS: where GitHub looks for it, the bonus per owner (in lines, times the file weight)
+CODEOWNERS_PATHS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+CODEOWNER_BONUS = 10
+CODEOWNERS_TTL = 600
+_codeowners_cache = {}
+_codeowners_lock = threading.Lock()
 # fewer blamed lines than this is too little to be sure who owns the code
 THIN_LINES = 5
 THIN_CAP = 50
@@ -265,6 +275,94 @@ def blame_file(owner, repo, token, path, start, end, ref=None):
     return owners
 
 
+# ---------------------------------------------------------------- CODEOWNERS
+
+def parse_codeowners(text):
+    """[(pattern, [owners])] in file order. Team owners (@org/team) are skipped."""
+    rules = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        owners = []
+        for owner in parts[1:]:
+            owner = owner.strip().lower()
+            if owner.startswith("@") and "/" not in owner:
+                owners.append(owner[1:])
+            elif "@" in owner and not owner.startswith("@"):
+                owners.append(owner)
+        rules.append((parts[0], owners))
+    return rules
+
+
+def codeowners_match(pattern, path):
+    """GitHub CODEOWNERS matching (gitignore style, simplified)."""
+    anchored = pattern.startswith("/")
+    body = pattern.strip("/")
+    if not body:
+        return False
+    is_dir = pattern.endswith("/")
+    if "/" not in body and not anchored:
+        # a bare name or glob matches a file or folder name at any depth
+        segments = path.split("/")
+        if is_dir:
+            segments = segments[:-1]
+        return any(fnmatch.fnmatchcase(seg, body) for seg in segments)
+    regex = ""
+    i = 0
+    while i < len(body):
+        if body.startswith("**", i):
+            regex += ".*"
+            i += 2
+        elif body[i] == "*":
+            regex += "[^/]*"
+            i += 1
+        elif body[i] == "?":
+            regex += "[^/]"
+            i += 1
+        else:
+            regex += re.escape(body[i])
+            i += 1
+    return re.fullmatch(regex + "(/.*)?", path) is not None
+
+
+def owners_for(rules, path):
+    """The owners of a path: the last matching rule wins, as on GitHub."""
+    found = []
+    for pattern, owners in rules:
+        if codeowners_match(pattern, path):
+            found = owners
+    return found
+
+
+def fetch_codeowners(repo_full, token, ref=None):
+    """(source path, rules) from the repo, cached for a while; ("", []) when there is none."""
+    cache_key = (repo_full, ref or "")
+    with _codeowners_lock:
+        hit = _codeowners_cache.get(cache_key)
+        if hit and time.monotonic() - hit[0] < CODEOWNERS_TTL:
+            return hit[1], hit[2]
+    headers = {"Accept": "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    source, rules = "", []
+    for path in CODEOWNERS_PATHS:
+        try:
+            resp = requests.get(f"https://api.github.com/repos/{repo_full}/contents/{path}",
+                                headers=headers, params={"ref": ref} if ref else None, timeout=6)
+        except requests.RequestException:
+            return "", []          # try again next time instead of caching a network failure
+        if resp.status_code == 200:
+            source, rules = path, parse_codeowners(resp.text)
+            break
+        if resp.status_code not in (404,):
+            return "", []
+    with _codeowners_lock:
+        _codeowners_cache[cache_key] = (time.monotonic(), source, rules)
+    return source, rules
+
+
 # ---------------------------------------------------------------- people
 
 def match_cliq(info, people, linked_emails):
@@ -395,10 +493,31 @@ def route(req, host, pinecone_key, llm=None):
         debug_files.append({"path": files[index]["path"], "lines": files[index]["lines"],
                             "authors": authors, "error": error or ""})
 
+    # CODEOWNERS: a bonus for the declared owners of each picked file
+    owners_source, owner_rules = fetch_codeowners(repo_full, token, ref or None)
+    owners_by_file = {}
+    for index, hit in enumerate(files):
+        declared = owners_for(owner_rules, hit["path"]) if owner_rules else []
+        if declared:
+            owners_by_file[hit["path"]] = declared
+        for owner in declared:
+            info = {"login": "" if "@" in owner else owner, "email": owner if "@" in owner else ""}
+            cliq = match_cliq(info, people, linked_emails)
+            merge_key = cliq or owner
+            cand = scores.setdefault(merge_key, {"key": owner, "name": owner, "login": info["login"],
+                                                 "email": info["email"], "cliq": cliq, "score": 0,
+                                                 "files": []})
+            cand["score"] += CODEOWNER_BONUS * FILE_WEIGHTS[index]
+            cand["codeowner"] = True
+            if hit["path"] not in cand["files"]:
+                cand["files"].append(hit["path"])
+
     ranked_all = sorted(scores.values(), key=lambda c: -c["score"])
     where = code_confidence(ai)
     thin = rate_candidates(ranked_all, where["percent"], blamed_lines)
     candidates = ranked_all[:MAX_CANDIDATES]
+    for cand in candidates:
+        cand["codeowner"] = bool(cand.get("codeowner"))
     return {
         "files": [{"path": f["path"], "lines": f["lines"],
                    "url": f"https://github.com/{repo_full}/blob/{ref or 'HEAD'}/{f['path']}#L"
@@ -418,6 +537,7 @@ def route(req, host, pinecone_key, llm=None):
             "linked_people": sorted(people.keys()),
             "hits": [f"{h['path']}:{h['lines']}" for h in hits],
             "ranked": ranked,
+            "codeowners": {"source": owners_source, "files": owners_by_file},
             "files": debug_files,
             "seconds": {"search": round(searched - started, 2), "ai": round(triaged - searched, 2),
                         "blame": round(blamed - triaged, 2), "total": round(blamed - started, 2)},

@@ -75,7 +75,7 @@ Bugs in code written by someone who isn't linked go to the team lead as **Needs 
 ### Step 6: Turn on reminders (recommended)
 In `/repo`, click **Reminders**, then **Turn on**. Cliq asks you for a webhook token. Create one in Cliq under **Bots & Tools → Webhook Tokens** and paste it in.
 
-With reminders on, Conduit checks open tickets every 30 minutes:
+With reminders on, Conduit checks open tickets every 30 minutes. How long a bug can wait depends on its severity: **Blocker** 1 hour, **High** 2 hours, **Medium** the interval in Settings, **Low** twice that.
 - If a developer hasn't acted on a ticket within the reminder interval, Flux reminds them. If they stay silent after the reminder, the ticket moves to the next most likely developer.
 - If a ticket has no owner, the team lead is reminded every interval until they accept it, forward it or close it.
 
@@ -113,6 +113,7 @@ An admin makes you the team lead when they add your project. You are the safety 
   - **Need info:** ask the reporter a question. Flux passes the answer back.
   - **Won't fix:** close it with a reason, which the reporter sees.
 - **Reminders** (if your admin turned them on): Flux reminds you about unowned tickets every interval until someone owns them.
+- **Blocker alerts:** when a Blocker goes straight to a developer, you get a 🚨 message too, so you know it's being handled.
 - **A daily digest:** every weekday morning at 9:30 (Asia/Kolkata time), Flux sends you a summary of your projects' open tickets. If nothing is open, you get no message.
 
 ### "Who should own this?" cards
@@ -126,7 +127,7 @@ Buttons: **Assign to** (one per likely owner), **Forward**, **Need info**, **Won
 #### How confidence works
 Conduit answers two questions:
 1. **Where is the bug?** The AI reads the report and the code it found and says how sure it is: high (90%), medium (65%) or low (35%). If the AI is unavailable, Conduit uses 65%.
-2. **Who wrote that code?** Each developer's share of the matched lines, from `git blame`. With fewer than 5 matched lines in total, shares are capped at 50%.
+2. **Who wrote that code?** Each developer's share of the matched lines, from `git blame`. If the repository has a `CODEOWNERS` file, the declared owners of the matched files get extra weight. With fewer than 5 matched lines in total, shares are capped at 50%.
 
 A developer's confidence is the **lower** of the two. Below the minimum set in `/repo → Settings`, the bug comes to you. If a developer later clicks **Not mine**, the bug moves to the next person on the list without asking you again.
 

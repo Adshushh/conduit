@@ -172,7 +172,7 @@ class RouteHelpers(support.TestCase):
 
     hits = [hit("src/a.py", "1-40"), hit("src/b.py", "1-40"), hit("src/c.py", "1-40"), hit("src/d.py")]
 
-    def run_route(self, blames, people=None, llm=None, ai=None, ref=""):
+    def run_route(self, blames, people=None, llm=None, ai=None, ref="", codeowners=""):
         req = {"repo": "acme/app", "namespace": "acme", "token": "tok", "title": "Login fails",
                "description": "Error after submit", "severity": "high", "people": people or {}, "ref": ref}
 
@@ -182,8 +182,11 @@ class RouteHelpers(support.TestCase):
                 raise value
             return value
 
+        rules = router.parse_codeowners(codeowners) if codeowners else []
         patches = [mock.patch.object(router, "search_chunks", return_value=list(self.hits)),
-                   mock.patch.object(router, "blame_file", side_effect=fake_blame)]
+                   mock.patch.object(router, "blame_file", side_effect=fake_blame),
+                   mock.patch.object(router, "fetch_codeowners",
+                                     return_value=(".github/CODEOWNERS" if rules else "", rules))]
         if ai is not None:
             patches.append(mock.patch.object(router, "llm_triage", return_value=ai))
         for p in patches:
@@ -327,6 +330,91 @@ class ConfidenceTest(RouteHelpers):
         result = self.run_route({}, ai=self.ai("high"))
         self.assertEqual(result["candidates"], [])
         self.assertEqual(result["blamed_lines"], 0)
+
+
+class CodeownersTest(RouteHelpers):
+    """CODEOWNERS: parsing, GitHub-style matching and the owner bonus."""
+
+    def test_parse_skips_teams_and_comments(self):
+        rules = router.parse_codeowners("# owners\n*.js @Alice @acme/web  # team skipped\n/docs/ dev@acme.com\n")
+        self.assertEqual(rules, [("*.js", ["alice"]), ("/docs/", ["dev@acme.com"])])
+
+    def test_matching(self):
+        match = router.codeowners_match
+        self.assertTrue(match("*", "src/a.py"))
+        self.assertTrue(match("*.js", "static/menu.js"))
+        self.assertFalse(match("*.js", "app.py"))
+        self.assertTrue(match("static/", "static/js/menu.js"))      # a folder at any depth
+        self.assertTrue(match("/static/", "static/menu.js"))
+        self.assertFalse(match("/static/", "web/static/menu.js"))   # anchored to the root
+        self.assertTrue(match("src/*.py", "src/a.py"))
+        self.assertFalse(match("src/*.py", "src/deep/a.py"))
+        self.assertTrue(match("src/**/a.py", "src/deep/er/a.py"))
+        self.assertTrue(match("/app.py", "app.py"))
+        self.assertFalse(match("/app.py", "app.pyc"))               # whole names only
+        self.assertFalse(match("src/a", "src/ab.py"))
+        self.assertTrue(match("templates", "templates/menu.html"))
+
+    def test_last_matching_rule_wins(self):
+        rules = router.parse_codeowners("* @alice\nsrc/b.py @bob\n")
+        self.assertEqual(router.owners_for(rules, "src/b.py"), ["bob"])
+        self.assertEqual(router.owners_for(rules, "src/a.py"), ["alice"])
+
+    def test_owner_bonus_breaks_a_close_call(self):
+        blames = {"src/a.py": {"alice": self.owner(13, login="alice"), "bob": self.owner(12, login="bob")}}
+        result = self.run_route(blames, codeowners="src/a.py @bob\n")
+        scores = {c["key"]: c["score"] for c in result["candidates"]}
+        self.assertEqual(scores, {"alice": 39, "bob": 36 + router.CODEOWNER_BONUS * 3})
+        self.assertEqual(result["candidates"][0]["key"], "bob")
+        self.assertTrue(result["candidates"][0]["codeowner"])
+        self.assertFalse(result["candidates"][1]["codeowner"])
+        self.assertEqual(result["debug"]["codeowners"]["files"], {"src/a.py": ["bob"]})
+
+    def test_owner_without_blamed_lines_is_still_a_candidate(self):
+        result = self.run_route({"src/a.py": {"alice": self.owner(30, login="alice")}},
+                                people={"carol": "carol@acme.com"}, codeowners="*.py @carol\n")
+        carol = [c for c in result["candidates"] if c["key"] == "carol"][0]
+        self.assertEqual(carol["cliq"], "carol@acme.com")
+        self.assertEqual(carol["score"], router.CODEOWNER_BONUS * (3 + 2 + 1))
+
+    def test_bonus_does_not_count_as_blamed_lines(self):
+        result = self.run_route({"src/a.py": {"alice": self.owner(3, login="alice")}}, codeowners="* @bob\n")
+        self.assertEqual(result["blamed_lines"], 3)
+        self.assertTrue(result["thin_evidence"])
+
+    def test_no_codeowners_file(self):
+        result = self.run_route({"src/a.py": {"alice": self.owner(10, login="alice")}})
+        self.assertEqual(result["debug"]["codeowners"], {"source": "", "files": {}})
+        self.assertFalse(result["candidates"][0]["codeowner"])
+
+
+class FetchCodeownersTest(support.TestCase):
+    def setUp(self):
+        super().setUp()
+        router._codeowners_cache.clear()
+
+    def test_finds_the_first_location_and_caches_it(self):
+        replies = [Response(404, {}), Response(200, {}, text="* @alice")]
+        with mock.patch.object(router.requests, "get", side_effect=replies) as get:
+            self.assertEqual(router.fetch_codeowners("acme/app", "tok"), ("CODEOWNERS", [("*", ["alice"])]))
+            self.assertEqual(router.fetch_codeowners("acme/app", "tok"), ("CODEOWNERS", [("*", ["alice"])]))
+        self.assertEqual(get.call_count, 2)                 # the second call came from the cache
+        self.assertIn("/contents/.github/CODEOWNERS", get.call_args_list[0].args[0])
+
+    def test_none_anywhere(self):
+        with mock.patch.object(router.requests, "get", return_value=Response(404, {})) as get:
+            self.assertEqual(router.fetch_codeowners("acme/app", "tok"), ("", []))
+        self.assertEqual(get.call_count, 3)
+
+    def test_network_error_is_not_cached(self):
+        with mock.patch.object(router.requests, "get", side_effect=router.requests.ConnectionError()):
+            self.assertEqual(router.fetch_codeowners("acme/app", "tok"), ("", []))
+        self.assertNotIn(("acme/app", ""), router._codeowners_cache)
+
+    def test_branch_is_passed(self):
+        with mock.patch.object(router.requests, "get", return_value=Response(404, {})) as get:
+            router.fetch_codeowners("acme/app", "tok", "develop")
+        self.assertEqual(get.call_args.kwargs["params"], {"ref": "develop"})
 
 
 class LlmTriageTest(support.TestCase):
