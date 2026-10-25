@@ -335,7 +335,213 @@ if(op == "dupnew")
 	{
 		confText = confText + "\n• *Who:*" + confWho;
 	}
-	cardText = "*" + tTitle + "*\n" + tDetails + "\n\n*Severity:* " + tSeverity + "\n*Project:* " + tService + "\n*Reported by:* " + reporter;
+	tcSvc = Map();
+	if(svc != null)
+	{
+		tcSvc = svc;
+	}
+	tcProjectName = tService;
+	tcReporter = reporter;
+	tcNotes = "";
+	tcAssignee = "";
+	// ---- ticket card layout: title and description as text, the rest as slides ----
+	// details holds the description, then sections that each start with a bold header such as *AI note:*
+	tcAll = tDetails.toString();
+	tcParts = tcAll.toList("\n\n*");
+	tcDesc = "";
+	tcNote = "";
+	tcFileText = "";
+	tcExtra = "";
+	tcPartNo = 0;
+	for each tcPart in tcParts
+	{
+		if(tcPartNo == 0)
+		{
+			tcDesc = tcPart;
+		}
+		else if(tcPart.contains(":*"))
+		{
+			tcHead = tcPart.getPrefix(":*");
+			tcBody = tcPart.getSuffix(":*").trim();
+			if(tcHead == "AI note")
+			{
+				tcNote = tcBody;
+			}
+			else if(tcHead == "Likely files")
+			{
+				tcFileText = tcBody;
+			}
+			else
+			{
+				if(tcExtra != "")
+				{
+					tcExtra = tcExtra + "\n\n";
+				}
+				tcExtra = tcExtra + "*" + tcHead + ":* " + tcBody;
+			}
+		}
+		else
+		{
+			tcDesc = tcDesc + "\n\n*" + tcPart;
+		}
+		tcPartNo = tcPartNo + 1;
+	}
+	tcText = "*" + tTitle.toString() + "*\n" + tcDesc;
+	tcRepoPath = "";
+	tcRef = "HEAD";
+	tcProject = tcProjectName;
+	if(tcSvc.get("owner") != null && tcSvc.get("repo") != null)
+	{
+		tcRepoPath = tcSvc.get("owner").toString() + "/" + tcSvc.get("repo").toString();
+		tcProject = tcProjectName + " (" + tcRepoPath + ")";
+		tcBranch = ifnull(tcSvc.get("branch"),"").toString();
+		if(tcBranch != "")
+		{
+			tcRef = tcBranch;
+		}
+	}
+	tcBaseSlides = List();
+	tcDetailRows = List();
+	tcDetailRows.add({"Project":tcProject});
+	tcDetailRows.add({"Severity":tSeverity.toString()});
+	tcDetailRows.add({"Reported by":tcReporter});
+	if(tcAssignee != "" && tcAssignee != "unassigned")
+	{
+		tcDetailRows.add({"Assigned to":tcAssignee});
+	}
+	if(tcNotes != "")
+	{
+		tcDetailRows.add({"Routing notes":tcNotes});
+	}
+	tcDetailSlide = Map();
+	tcDetailSlide.put("type","label");
+	tcDetailSlide.put("title","Details");
+	tcDetailSlide.put("data",tcDetailRows);
+	tcBaseSlides.add(tcDetailSlide);
+	if(tcNote != "")
+	{
+		tcNoteSlide = Map();
+		tcNoteSlide.put("type","text");
+		tcNoteSlide.put("title","AI note");
+		tcNoteSlide.put("data",tcNote);
+		tcBaseSlides.add(tcNoteSlide);
+	}
+	// likely files: "path (lines 1-20)" per line, shown as GitHub links when the repository is known
+	tcFileItems = List();
+	tcFileLines = tcFileText.toList("\n");
+	for each tcLine in tcFileLines
+	{
+		tcItem = tcLine.trim();
+		if(tcItem.startsWith("•"))
+		{
+			tcItem = tcItem.subString(1).trim();
+		}
+		if(tcItem != "")
+		{
+			tcPath = tcItem;
+			tcLines = "";
+			if(tcItem.contains(" (lines ") && tcItem.endsWith(")"))
+			{
+				tcPath = tcItem.getPrefix(" (lines ");
+				tcLines = tcItem.getSuffix(" (lines ");
+				tcLines = tcLines.subString(0,tcLines.length() - 1);
+			}
+			tcShown = tcPath;
+			if(tcRepoPath != "")
+			{
+				tcUrl = "https://github.com/" + tcRepoPath + "/blob/" + tcRef + "/" + tcPath;
+				if(tcLines != "")
+				{
+					tcUrl = tcUrl + "#L" + tcLines.replaceAll("-","-L");
+				}
+				tcShown = "[" + tcPath + "](" + tcUrl + ")";
+			}
+			if(tcLines != "")
+			{
+				tcShown = tcShown + " · lines " + tcLines;
+			}
+			tcFileItems.add(tcShown);
+		}
+	}
+	if(tcFileItems.size() > 0)
+	{
+		tcFileSlide = Map();
+		tcFileSlide.put("type","list");
+		tcFileSlide.put("title","Likely files");
+		tcFileSlide.put("data",tcFileItems);
+		tcBaseSlides.add(tcFileSlide);
+	}
+	if(tcExtra != "")
+	{
+		tcExtraSlide = Map();
+		tcExtraSlide.put("type","text");
+		tcExtraSlide.put("title","Updates");
+		tcExtraSlide.put("data",tcExtra);
+		tcBaseSlides.add(tcExtraSlide);
+	}
+	// likely owners: who they are on GitHub and in Cliq; team leads also see each share of the code
+	tcOwnerDev = List();
+	tcOwnerLead = List();
+	for each tcOc in candList
+	{
+		if(tcOwnerDev.size() < 4)
+		{
+			tcOcKey = ifnull(tcOc.get("key"),"").toString();
+			tcOcGithub = tcOcKey;
+			if(tcOcKey != "" && !tcOcKey.contains("@"))
+			{
+				tcOcGithub = "@" + tcOcKey;
+			}
+			tcOcName = ifnull(tcOc.get("name"),"").toString();
+			if(tcOcName == "")
+			{
+				tcOcName = tcOcKey;
+			}
+			tcOcCliq = ifnull(tcOc.get("cliq"),"").toString();
+			if(tcOcCliq == "")
+			{
+				tcOcCliq = "Not linked";
+			}
+			tcOcShare = ifnull(tcOc.get("share"),"").toString();
+			if(tcOcShare == "")
+			{
+				tcOcShare = "—";
+			}
+			else
+			{
+				tcOcShare = tcOcShare + "%";
+			}
+			tcDevRow = Map();
+			tcDevRow.put("Developer",tcOcName);
+			tcDevRow.put("GitHub",tcOcGithub);
+			tcDevRow.put("Cliq user",tcOcCliq);
+			tcOwnerDev.add(tcDevRow);
+			tcLeadRow = Map();
+			tcLeadRow.put("Developer",tcOcName);
+			tcLeadRow.put("GitHub",tcOcGithub);
+			tcLeadRow.put("Cliq user",tcOcCliq);
+			tcLeadRow.put("Share",tcOcShare);
+			tcOwnerLead.add(tcLeadRow);
+		}
+	}
+	tcSlides = List();
+	tcSlides.addAll(tcBaseSlides);
+	tcLeadSlides = List();
+	tcLeadSlides.addAll(tcBaseSlides);
+	if(tcOwnerDev.size() > 0)
+	{
+		tcDevTable = Map();
+		tcDevTable.put("type","table");
+		tcDevTable.put("title","Likely owners");
+		tcDevTable.put("data",{"headers":{"Developer","GitHub","Cliq user"},"rows":tcOwnerDev});
+		tcSlides.add(tcDevTable);
+		tcLeadTable = Map();
+		tcLeadTable.put("type","table");
+		tcLeadTable.put("title","Likely owners");
+		tcLeadTable.put("data",{"headers":{"Developer","GitHub","Cliq user","Share"},"rows":tcOwnerLead});
+		tcLeadSlides.add(tcLeadTable);
+	}
+	cardText = tcText;
 	openButtons = List();
 	openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 	openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
@@ -347,7 +553,13 @@ if(op == "dupnew")
 		delivered = true;
 		try
 		{
-			dmResp = zoho.cliq.postToBot(botName,{"text":cardText,"card":{"title":ticketId + " · New bug for you","theme":"modern-inline"},"buttons":openButtons,"userids":newAssignee});
+			devMsg = Map();
+			devMsg.put("text",cardText);
+			devMsg.put("slides",tcSlides);
+			devMsg.put("card",{"title":ticketId + " · New bug for you","theme":"modern-inline"});
+			devMsg.put("buttons",openButtons);
+			devMsg.put("userids",newAssignee);
+			dmResp = zoho.cliq.postToBot(botName,devMsg);
 			if(dmResp != null && dmResp.get("code") != null)
 			{
 				delivered = false;
@@ -371,7 +583,86 @@ if(op == "dupnew")
 	{
 		zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
 		leadTitle = ticketId + " · Needs an owner";
-		leadText = cardText + confText;
+		leadText = cardText;
+		// ---- team lead card: routing confidence before the owners table ----
+		tcConfRows = List();
+		if(lowConfidence)
+		{
+			tcFilled = (chosenPct.toDecimal() / 10).round(0);
+			tcMeter = "";
+			for each tcStep in {1,2,3,4,5,6,7,8,9,10}
+			{
+				if(tcStep <= tcFilled)
+				{
+					tcMeter = tcMeter + "▰";
+				}
+				else
+				{
+					tcMeter = tcMeter + "▱";
+				}
+			}
+			tcConfRows.add({"Confidence":tcMeter + " " + chosenPct.toString() + "% (minimum " + minConfidence.toString() + "%)"});
+		}
+		if(whereText != "")
+		{
+			tcWhere = whereText;
+			if(tcWhere.length() > 1)
+			{
+				tcWhere = tcWhere.subString(0,1).toUpperCase() + tcWhere.subString(1);
+			}
+			tcConfRows.add({"Where":tcWhere});
+		}
+		// who: a one-line verdict from the two strongest candidates
+		tcVerdict = "";
+		if(candList.size() > 0)
+		{
+			tcFirst = candList.get(0);
+			tcFirstName = ifnull(tcFirst.get("name"),"").toString();
+			tcFirstShare = ifnull(tcFirst.get("share"),"").toString();
+			if(ifnull(tcFirst.get("cliq"),"").toString() == "")
+			{
+				tcVerdict = "Most of the code is by " + tcFirstName + ", who is not linked to a Cliq user";
+			}
+			else if(candList.size() > 1)
+			{
+				tcSecond = candList.get(1);
+				tcSecondShare = ifnull(tcSecond.get("share"),"").toString();
+				tcVerdict = tcFirstName + " " + tcFirstShare + "%, " + ifnull(tcSecond.get("name"),"").toString() + " " + tcSecondShare + "%";
+				if(tcFirstShare.matches("[0-9]{1,3}") && tcSecondShare.matches("[0-9]{1,3}"))
+				{
+					if(tcFirstShare.toLong() - tcSecondShare.toLong() < 15)
+					{
+						tcVerdict = "Close call: " + tcVerdict;
+					}
+				}
+			}
+			else if(tcFirstShare != "")
+			{
+				tcVerdict = "Clear owner: " + tcFirstName + " has " + tcFirstShare + "% of the matched code";
+			}
+		}
+		if(tcVerdict != "")
+		{
+			tcConfRows.add({"Who":tcVerdict});
+		}
+		tcDecideSlides = List();
+		tcDecideSlides.addAll(tcBaseSlides);
+		if(tcConfRows.size() > 0)
+		{
+			tcConfSlide = Map();
+			tcConfSlide.put("type","label");
+			tcConfSlide.put("title","Routing confidence");
+			tcConfSlide.put("data",tcConfRows);
+			tcDecideSlides.add(tcConfSlide);
+		}
+		if(tcOwnerLead.size() > 0)
+		{
+			tcDecideTable = Map();
+			tcDecideTable.put("type","table");
+			tcDecideTable.put("title","Likely owners");
+			tcDecideTable.put("data",{"headers":{"Developer","GitHub","Cliq user","Share"},"rows":tcOwnerLead});
+			tcDecideSlides.add(tcDecideTable);
+		}
 		leadButtons = List();
 		if(lowConfidence)
 		{
@@ -432,6 +723,7 @@ if(op == "dupnew")
 		{
 			leadMsg = Map();
 			leadMsg.put("text",leadText);
+			leadMsg.put("slides",tcDecideSlides);
 			leadMsg.put("card",{"title":leadTitle,"theme":"modern-inline"});
 			leadMsg.put("buttons",leadButtons);
 			leadMsg.put("userids",escalateTo);
