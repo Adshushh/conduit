@@ -221,7 +221,7 @@ if(key == "remindon" || key == "remindoff")
 	// Incoming Webhook Endpoints. Paste the Sandbox endpoint while testing and the
 	// Marketplace endpoint before publishing (see the build guide, steps 12 and 14).
 	endpoint = "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=PASTE_APP_KEY";
-	if(endpoint.startsWith("PASTE"))
+	if(endpoint.contains("PASTE_"))
 	{
 		return {"type":"banner","text":"Reminders aren't configured in this version of Conduit yet.","status":"failure"};
 	}
