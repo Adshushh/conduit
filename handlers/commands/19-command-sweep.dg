@@ -22,7 +22,55 @@ countStatuses = {"Open","In progress","Needs info","Fixed","Closed","Won't fix",
 ticketCount = 0;
 for each countStatus in countStatuses
 {
-	countResp = zoho.cliq.getRecords("conduittickets",{"criteria":"status==" + countStatus,"limit":100});
+	// Read every matching record, 100 at a time. Records are kept once by id, and reading
+	// stops when a page is short or brings nothing new.
+	countResp = Map();
+	countResp.put("status","SUCCESS");
+	pagedList = List();
+	pagedIds = List();
+	pagedMore = true;
+	for each pagedNo in {1,2,3,4,5,6,7,8,9,10}
+	{
+		if(pagedMore)
+		{
+			pagedQuery = Map();
+			pagedQuery.put("criteria","status==" + countStatus);
+			pagedQuery.put("limit",100);
+			if(pagedNo > 1)
+			{
+				pagedQuery.put("from_index",(pagedNo - 1) * 100);
+			}
+			pagedResp = zoho.cliq.getRecords("conduittickets",pagedQuery);
+			pagedAdded = 0;
+			if(pagedResp.get("status") != null && pagedResp.get("status").toString().equalsIgnoreCase("SUCCESS"))
+			{
+				pagedPage = pagedResp.get("list");
+				for each pagedRec in pagedPage
+				{
+					pagedId = pagedRec.get("id").toString();
+					if(!pagedIds.contains(pagedId))
+					{
+						pagedIds.add(pagedId);
+						pagedList.add(pagedRec);
+						pagedAdded = pagedAdded + 1;
+					}
+				}
+				if(pagedPage.size() < 100 || pagedAdded == 0)
+				{
+					pagedMore = false;
+				}
+			}
+			else
+			{
+				pagedMore = false;
+				if(pagedNo == 1)
+				{
+					countResp.put("status","FAILURE");
+				}
+			}
+		}
+	}
+	countResp.put("list",pagedList);
 	if(countResp.get("status") != null && countResp.get("status").toString().equalsIgnoreCase("SUCCESS"))
 	{
 		for each countRec in countResp.get("list")
@@ -32,9 +80,9 @@ for each countStatus in countStatuses
 	}
 }
 ticketText = ticketCount.toString();
-if(ticketCount >= 100)
+if(ticketCount >= 1000)
 {
-	ticketText = "100+";
+	ticketText = "1000+";
 }
 services = Map();
 try

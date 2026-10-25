@@ -106,30 +106,37 @@ problems = "";
 if(doTickets)
 {
 	sweepStatuses = {"Open","In progress","Needs info","Fixed","Closed","Won't fix","Draft","Merged"};
-	sweepRounds = {1,2,3,4,5};
+	sweepRounds = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20};
 	ticketsDeleted = 0;
 	routesDeleted = 0;
 	for each sweepStatus in sweepStatuses
 	{
+		// each round deletes the first 100 left, so stop as soon as a round finds none
+		sweepMore = true;
 		for each sweepRound in sweepRounds
 		{
-			sweepResp = zoho.cliq.getRecords("conduittickets",{"criteria":"status==" + sweepStatus,"limit":100});
-			if(sweepResp.get("status") != null && sweepResp.get("status").toString().equalsIgnoreCase("SUCCESS"))
+			if(sweepMore)
 			{
-				for each sweepRec in sweepResp.get("list")
+				sweepResp = zoho.cliq.getRecords("conduittickets",{"criteria":"status==" + sweepStatus,"limit":100});
+				sweepMore = false;
+				if(sweepResp.get("status") != null && sweepResp.get("status").toString().equalsIgnoreCase("SUCCESS"))
 				{
-					sweepId = sweepRec.get("id").toString();
-					routeResp = zoho.cliq.getRecords("conduitroutes",{"criteria":"ticketrec==" + sweepId});
-					if(routeResp.get("status") != null && routeResp.get("status").toString().equalsIgnoreCase("SUCCESS"))
+					for each sweepRec in sweepResp.get("list")
 					{
-						for each routeRec in routeResp.get("list")
+						sweepId = sweepRec.get("id").toString();
+						routeResp = zoho.cliq.getRecords("conduitroutes",{"criteria":"ticketrec==" + sweepId});
+						if(routeResp.get("status") != null && routeResp.get("status").toString().equalsIgnoreCase("SUCCESS"))
 						{
-							zoho.cliq.deleteRecord("conduitroutes",routeRec.get("id").toString());
-							routesDeleted = routesDeleted + 1;
+							for each routeRec in routeResp.get("list")
+							{
+								zoho.cliq.deleteRecord("conduitroutes",routeRec.get("id").toString());
+								routesDeleted = routesDeleted + 1;
+							}
 						}
+						zoho.cliq.deleteRecord("conduittickets",sweepId);
+						ticketsDeleted = ticketsDeleted + 1;
+						sweepMore = true;
 					}
-					zoho.cliq.deleteRecord("conduittickets",sweepId);
-					ticketsDeleted = ticketsDeleted + 1;
 				}
 			}
 		}
