@@ -191,7 +191,16 @@ if(leavers.size() > 0)
 			if(leaverMembers.contains(leaver))
 			{
 				leaverMembers.removeElement(leaver);
-				leaverSvc.put("members",leaverMembers.toString(","));
+				joined1 = "";
+				for each joinItem1 in leaverMembers
+				{
+					if(joined1 != "")
+					{
+						joined1 = joined1 + ",";
+					}
+					joined1 = joined1 + joinItem1;
+				}
+				leaverSvc.put("members",joined1);
 				services.put(leaverSvcName,leaverSvc);
 				leaverProjects.add(leaverSvcName);
 			}
@@ -208,17 +217,44 @@ if(leavers.size() > 0)
 			{
 				leftEntry = Map();
 				leftEntry.put("email",leaver);
-				leftEntry.put("projects",leaverProjects.toString(","));
+				joined2 = "";
+				for each joinItem2 in leaverProjects
+				{
+					if(joined2 != "")
+					{
+						joined2 = joined2 + ",";
+					}
+					joined2 = joined2 + joinItem2;
+				}
+				leftEntry.put("projects",joined2);
 				leftEntry.put("when",whenText);
 				peopleLeft.put(leaverGh,leftEntry);
 				people.remove(leaverGh);
 				leaverNames.add(leaverGh);
 			}
 		}
-		leftNote = leaver + " (" + leaverNames.toString(", ") + ") left the organization. Unlinked";
+		joined3 = "";
+		for each joinItem3 in leaverNames
+		{
+			if(joined3 != "")
+			{
+				joined3 = joined3 + ", ";
+			}
+			joined3 = joined3 + joinItem3;
+		}
+		leftNote = leaver + " (" + joined3 + ") left the organization. Unlinked";
 		if(leaverProjects.size() > 0)
 		{
-			leftNote = leftNote + " and removed from " + leaverProjects.toString(", ");
+			joined4 = "";
+			for each joinItem4 in leaverProjects
+			{
+				if(joined4 != "")
+				{
+					joined4 = joined4 + ", ";
+				}
+				joined4 = joined4 + joinItem4;
+			}
+			leftNote = leftNote + " and removed from " + joined4;
 		}
 		leftNotes.add(leftNote + ".");
 	}
@@ -226,7 +262,16 @@ if(leavers.size() > 0)
 	try
 	{
 		leftMsg = Map();
-		leftMsg.put("text","👋 " + leftNotes.toString("\n") + "\nRestore someone from /link if this is a mistake.");
+		joined5 = "";
+		for each joinItem5 in leftNotes
+		{
+			if(joined5 != "")
+			{
+				joined5 = joined5 + "\n";
+			}
+			joined5 = joined5 + joinItem5;
+		}
+		leftMsg.put("text","👋 " + joined5 + "\nRestore someone from /link if this is a mistake.");
 		leftMsg.put("userids",admins);
 		zoho.cliq.postToBot(botName,leftMsg);
 	}
@@ -256,7 +301,16 @@ if(checkProblem == "" && checkCount > 0)
 }
 if(checkCount > 0 || checkProblem != "")
 {
-	leftCheck.put("done",checkDoneList.toString(","));
+	joined6 = "";
+	for each joinItem6 in checkDoneList
+	{
+		if(joined6 != "")
+		{
+			joined6 = joined6 + ",";
+		}
+		joined6 = joined6 + joinItem6;
+	}
+	leftCheck.put("done",joined6);
 	leftCheck.put("strikes",strikes.toString());
 	zoho.cliq.extension.setProperties({"leftcheck":leftCheck.toString()});
 }
@@ -429,7 +483,7 @@ for each t in tickets
 		pn.put("filed",pn.get("filed").toLong() + 1);
 	}
 
-	// Routing and speed only exist for tickets filed since the Stats widget came in.
+	// Routing and speed only exist for tickets filed since the Conduit stats came in.
 	if(sFirst != "" && (inPeriod || inPrev))
 	{
 		if(trackedSince == 0 || createdMs < trackedSince)
@@ -599,7 +653,16 @@ slides = List();
 scopeText = "All projects";
 if(!isAdmin)
 {
-	scopeText = leadProjects.toString(", ");
+	joined7 = "";
+	for each joinItem7 in leadProjects
+	{
+		if(joined7 != "")
+		{
+			joined7 = joined7 + ", ";
+		}
+		joined7 = joined7 + joinItem7;
+	}
+	scopeText = joined7;
 }
 sinceText = "Routing and speed count bugs filed from now on.";
 if(trackedSince > 0)
@@ -610,7 +673,16 @@ if(trackedSince > 0)
 cardText = "*" + scopeText + "* · " + periodName + "\n" + sinceText;
 if(leftNotes.size() > 0)
 {
-	cardText = cardText + "\n👋 " + leftNotes.toString("\n");
+	joined8 = "";
+	for each joinItem8 in leftNotes
+	{
+		if(joined8 != "")
+		{
+			joined8 = joined8 + "\n";
+		}
+		joined8 = joined8 + joinItem8;
+	}
+	cardText = cardText + "\n👋 " + joined8;
 }
 
 // Routing: admins only
@@ -836,6 +908,15 @@ if(peopleRows.size() > 0)
 }
 if(noMembers.size() > 0)
 {
-	cardText = cardText + "\nNo members yet in " + noMembers.toString(", ") + ". An admin can add them in /repo → Teams.";
+	joined9 = "";
+	for each joinItem9 in noMembers
+	{
+		if(joined9 != "")
+		{
+			joined9 = joined9 + ", ";
+		}
+		joined9 = joined9 + joinItem9;
+	}
+	cardText = cardText + "\nNo members yet in " + joined9 + ". An admin can add them in /repo → Teams.";
 }
 return {"type":"message_edit","text":cardText,"card":{"title":"Conduit stats · " + periodLabel,"theme":"modern-inline"},"slides":slides,"buttons":periodButtons};

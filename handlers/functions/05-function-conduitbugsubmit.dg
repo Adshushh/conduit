@@ -1289,7 +1289,7 @@ if(newAssignee == "")
 	}
 	routeOutcome = "With the " + svcName + " team";
 }
-// Stats widget: who the bug went to first.
+// Conduit stats: who the bug went to first.
 stMap = Map();
 if(newAssignee != "")
 {

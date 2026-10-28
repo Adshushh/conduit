@@ -326,7 +326,7 @@ if(key == "edit")
 	inputs.add({"label":"Access token","name":"token","type":"text","placeholder":"Unchanged","mandatory":false});
 	return {"type":"form","title":"Edit repository","name":"conduitreporeindex","hint":"Change the branch or token. The index is rebuilt in the background and bugs keep routing meanwhile.","button_label":"Save and rebuild","inputs":inputs,"action":{"type":"invoke.function","name":"conduitreporeindex"}};
 }
-// Teams: each project with its team lead and members. Members only decide what the Stats widget shows.
+// Teams: each project with its team lead and members. Members only decide what Conduit stats shows.
 if(key == "teams" || key == "membersadd" || key == "membersremove")
 {
 	teamMe = user.get("email").toLowerCase();
@@ -371,7 +371,7 @@ if(key == "teams" || key == "membersadd" || key == "membersremove")
 		memberPick.put("placeholder","Choose people");
 		memberPick.put("mandatory",true);
 		inputs.add(memberPick);
-		return {"type":"form","title":"Add members","name":"membersadd","hint":"Members decide whose numbers team leads see in the Stats widget. Routing is not affected.","button_label":"Add","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
+		return {"type":"form","title":"Add members","name":"membersadd","hint":"Members decide whose numbers team leads see in Conduit stats. Routing is not affected.","button_label":"Add","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
 	}
 	if(key == "membersremove")
 	{
@@ -448,7 +448,7 @@ if(key == "teams" || key == "membersadd" || key == "membersremove")
 	teamButtons.add({"label":"Team leads","type":"+","key":"teamleads","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 	teamButtons.add({"label":"Add members","type":"+","key":"membersadd","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 	teamButtons.add({"label":"Remove members","type":"-","key":"membersremove","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
-	return {"text":"Team leads get bugs nobody owns. Members decide whose numbers team leads see in the Stats widget.","card":{"title":"Teams","theme":"modern-inline"},"slides":{{"type":"table","data":{"headers":{"Project","Team lead","Members"},"rows":teamRows}}},"buttons":teamButtons};
+	return {"text":"Team leads get bugs nobody owns. Members decide whose numbers team leads see in Conduit stats.","card":{"title":"Teams","theme":"modern-inline"},"slides":{{"type":"table","data":{"headers":{"Project","Team lead","Members"},"rows":teamRows}}},"buttons":teamButtons};
 }
 if(key == "teamleads")
 {

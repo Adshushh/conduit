@@ -837,7 +837,7 @@ if(op == "dupnew")
 			info "could not reach " + escalateName;
 		}
 	}
-	// Stats widget: who the bug went to first.
+	// Conduit stats: who the bug went to first.
 	stMap = Map();
 	if(newAssignee != "")
 	{

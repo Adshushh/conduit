@@ -1451,7 +1451,7 @@ else if(op == "answer" || op == "skip")
 			}
 			routeOutcome = routeOutcome + "No linked developer is available for this bug, so it went to " + escalateName + ".";
 		}
-		// Stats widget: who the bug went to first.
+		// Conduit stats: who the bug went to first.
 		stMap = Map();
 		if(newAssignee != "")
 		{

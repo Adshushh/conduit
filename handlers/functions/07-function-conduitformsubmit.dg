@@ -639,7 +639,16 @@ else if(formName == "membersadd" || formName == "membersremove")
 							keptMembers.add(oldMember.trim());
 						}
 					}
-					removeSvc.put("members",keptMembers.toString(","));
+					joined1 = "";
+					for each joinItem1 in keptMembers
+					{
+						if(joined1 != "")
+						{
+							joined1 = joined1 + ",";
+						}
+						joined1 = joined1 + joinItem1;
+					}
+					removeSvc.put("members",joined1);
 					services.put(removeProject,removeSvc);
 					removedRows.add({"Project":removeProject,"Removed":removeEmail});
 				}
@@ -658,98 +667,115 @@ else if(formName == "membersadd" || formName == "membersremove")
 	{
 		return {"type":"form_error","text":"That project no longer exists."};
 	}
-	picked = values.get("addmembers");
-	pickList = List();
-	if(picked != null && picked.toString().startsWith("["))
+	// Report the real problem instead of the generic Cliq error.
+	try
 	{
-		pickList = picked.toString().toJSONList();
-	}
-	else if(picked != null && picked.toString() != "")
-	{
-		pickList.add(picked.toString());
-	}
-	memberNow = List();
-	oldMembersList = ifnull(addSvc.get("members"),"").toString().toList(",");
-	for each oldMember in oldMembersList
-	{
-		if(oldMember.trim() != "")
+		picked = values.get("addmembers");
+		pickList = List();
+		if(picked != null && picked.toString().startsWith("["))
 		{
-			memberNow.add(oldMember.trim());
+			pickList = picked.toString().toJSONList();
 		}
-	}
-	addedRows = List();
-	for each pk in pickList
-	{
-		pkText = pk.toString().trim();
-		email = "";
-		if(pkText.startsWith("{"))
+		else if(picked != null && picked.toString() != "")
 		{
-			pm = pkText.toMap();
-			for each k in {"email","email_id","emailid","mail"}
+			pickList.add(picked.toString());
+		}
+		memberNow = List();
+		oldMembersList = ifnull(addSvc.get("members"),"").toString().toList(",");
+		for each oldMember in oldMembersList
+		{
+			if(oldMember.trim() != "")
 			{
-				if(email == "" && pm.get(k) != null)
+				memberNow.add(oldMember.trim());
+			}
+		}
+		addedRows = List();
+		for each pk in pickList
+		{
+			pkText = pk.toString().trim();
+			email = "";
+			if(pkText.startsWith("{"))
+			{
+				pm = pkText.toMap();
+				for each k in {"email","email_id","emailid","mail"}
 				{
-					email = pm.get(k).toString();
+					if(email == "" && pm.get(k) != null)
+					{
+						email = pm.get(k).toString();
+					}
 				}
 			}
-		}
-		else if(pkText.contains("@"))
-		{
-			email = pkText;
-		}
-		email = email.trim().toLowerCase();
-		if(email.contains("@") && !memberNow.contains(email))
-		{
-			// Only people in this org can be added, so check the email with Cliq first.
-			memberReached = false;
-			memberEmail = email;
-			memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(memberEmail);
-			memberResp = invokeurl
-			[
-				url :memberUrl
-				type :GET
-				connection:"conduitcliq"
-				detailed:true
-			];
-			memberCode = memberResp.get("responseCode").toString();
-			if(memberCode != "200")
+			else if(pkText.contains("@"))
 			{
-				return {"type":"form_error","text":"Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection."};
+				email = pkText;
 			}
-			memberList = List();
-			try
+			email = email.trim().toLowerCase();
+			if(email.contains("@") && !memberNow.contains(email))
 			{
-				memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
-			}
-			catch (err)
-			{
+				// Only people in this org can be added, so check the email with Cliq first.
+				memberReached = false;
+				memberEmail = email;
+				memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(memberEmail);
+				memberResp = invokeurl
+				[
+					url :memberUrl
+					type :GET
+					connection:"conduitcliq"
+					detailed:true
+				];
+				memberCode = memberResp.get("responseCode").toString();
+				if(memberCode != "200")
+				{
+					return {"type":"form_error","text":"Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection."};
+				}
 				memberList = List();
-			}
-			for each memberItem in memberList
-			{
-				memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
-				if(memberFound == memberEmail)
+				try
 				{
-					memberReached = true;
+					memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
 				}
+				catch (err)
+				{
+					memberList = List();
+				}
+				for each memberItem in memberList
+				{
+					memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
+					if(memberFound == memberEmail)
+					{
+						memberReached = true;
+					}
+				}
+				if(!memberReached)
+				{
+					return {"type":"form_error","text":email + " isn't a member of this organization."};
+				}
+				memberNow.add(email);
+				addedRows.add({"Added":email});
 			}
-			if(!memberReached)
-			{
-				return {"type":"form_error","text":email + " isn't a member of this organization."};
-			}
-			memberNow.add(email);
-			addedRows.add({"Added":email});
 		}
+		if(addedRows.size() == 0)
+		{
+			return {"type":"form_error","text":"Everyone you picked is already a member of " + addProject + "."};
+		}
+		joined2 = "";
+		for each joinItem2 in memberNow
+		{
+			if(joined2 != "")
+			{
+				joined2 = joined2 + ",";
+			}
+			joined2 = joined2 + joinItem2;
+		}
+		addSvc.put("members",joined2);
+		services.put(addProject,addSvc);
+		zoho.cliq.extension.setProperties({"services":services.toString()});
+		addedRows.add({"Members now":memberNow.size().toString()});
+		return {"text":"The " + addProject + " team lead now sees their numbers in Conduit stats.","card":{"title":"Members added to " + addProject,"theme":"modern-inline"},"slides":{{"type":"label","data":addedRows}}};
 	}
-	if(addedRows.size() == 0)
+	catch (err)
 	{
-		return {"type":"form_error","text":"Everyone you picked is already a member of " + addProject + "."};
+		return {"type":"form_error","text":"Couldn't add members: " + err};
 	}
-	addSvc.put("members",memberNow.toString(","));
-	services.put(addProject,addSvc);
-	zoho.cliq.extension.setProperties({"services":services.toString()});
-	addedRows.add({"Members now":memberNow.size().toString()});
-	return {"text":"The " + addProject + " team lead now sees their numbers in the Stats widget.","card":{"title":"Members added to " + addProject,"theme":"modern-inline"},"slides":{{"type":"label","data":addedRows}}};
 }
 else if(formName == "restoredev")
 {
@@ -860,7 +886,16 @@ else if(formName == "restoredev")
 			if(!restoreMembers.contains(restoreEmail))
 			{
 				restoreMembers.add(restoreEmail);
-				restoreSvc.put("members",restoreMembers.toString(","));
+				joined3 = "";
+				for each joinItem3 in restoreMembers
+				{
+					if(joined3 != "")
+					{
+						joined3 = joined3 + ",";
+					}
+					joined3 = joined3 + joinItem3;
+				}
+				restoreSvc.put("members",joined3);
 				services.put(restoreProject,restoreSvc);
 			}
 		}
@@ -868,11 +903,29 @@ else if(formName == "restoredev")
 	zoho.cliq.extension.setProperties({"people":people.toString(),"peopleleft":peopleLeft.toString(),"services":services.toString()});
 	restoreRows = List();
 	restoreRows.add({"Cliq user":restoreEmail});
-	restoreRows.add({"GitHub":restoredNames.toString(", ")});
+	joined4 = "";
+	for each joinItem4 in restoredNames
+	{
+		if(joined4 != "")
+		{
+			joined4 = joined4 + ", ";
+		}
+		joined4 = joined4 + joinItem4;
+	}
+	restoreRows.add({"GitHub":joined4});
 	projectsText = "None";
 	if(restoredProjects.size() > 0)
 	{
-		projectsText = restoredProjects.toString(", ");
+		joined5 = "";
+		for each joinItem5 in restoredProjects
+		{
+			if(joined5 != "")
+			{
+				joined5 = joined5 + ", ";
+			}
+			joined5 = joined5 + joinItem5;
+		}
+		projectsText = joined5;
 	}
 	restoreRows.add({"Member of":projectsText});
 	return {"text":"New bugs in their code can reach them again.","card":{"title":"Developer restored","theme":"modern-inline"},"slides":{{"type":"label","data":restoreRows}}};
@@ -2434,7 +2487,7 @@ else if(formName == "ticketnote")
 				}
 				routeOutcome = routeOutcome + "No linked developer is available for this bug, so it went to " + escalateName + ".";
 			}
-			// Stats widget: who the bug went to first.
+			// Conduit stats: who the bug went to first.
 			stMap = Map();
 			if(newAssignee != "")
 			{

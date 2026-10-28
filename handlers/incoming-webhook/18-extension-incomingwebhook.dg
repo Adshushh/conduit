@@ -697,7 +697,7 @@ for each wanted in statusList
 							{
 								zoho.cliq.updateRecord(routeDb,routeId,{"declined":declined,"pending":"","reminders":0,"changedat":nowMs},"conduitdata");
 							}
-							// Stats widget: count the move.
+							// Conduit stats: count the move.
 							// The stats record lives in meta field 8 as S:key=value;key=value
 							stMap = Map();
 							for each stPart in meta
