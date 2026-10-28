@@ -578,7 +578,7 @@ Files and routes a bug. Main steps and variables:
 - **Questions:** if the AI returned questions (`qText`), status Draft, `pending = "triage"`, card with **Answer** / **Route it anyway**.
 - **Decide:** `lowConfidence` when the first candidate's `pct` is below `minConfidence`. Then the lead gets "Who should own this?", else the developer gets "New bug for you". Nobody linked: "Needs an owner".
 - **Left the org:** before sending the card, checks the chosen developer is still an active member (Users API). If Cliq clearly says no, moves to the next candidate (up to 3 tries).
-- **Stats:** writes the first `stats` record: who it went to first and how (direct, lead, or owner).
+- **Stats:** writes the first stats record (meta field 8): who it went to first and how (direct, lead, or owner).
 - **Blocker alert** to the lead when a Blocker goes straight to a developer.
 - **Report as bug:** posts "📌 Tracked as CANTEEN-7" as a reply under the original message.
 
@@ -596,7 +596,7 @@ Every ticket card button. Keys look like `<op>-<recordId>`:
 | `attach` | Reporter | Opens the screenshot window (property `attach`, 30 minutes) |
 | `assignto-<record>-<n>` | Lead or admins | Assigns to candidate n from a "Who should own this?" card |
 
-Every op checks the current status first (the double-click guards) and refuses on Merged tickets. Assign to, Accept, Not mine, Mark fixed and Close also update the ticket's `stats` record.
+Every op checks the current status first (the double-click guards) and refuses on Merged tickets. Assign to, Accept, Not mine, Mark fixed and Close also update the ticket's stats record (meta field 8).
 
 #### 07 `conduitformsubmit` (form function)
 One handler for several forms, told apart by the form's name:
@@ -639,7 +639,7 @@ Prefills the bug form from a chat message: the title is the first sentence (≤ 
 22 returns the period tabs (`p7`, `p30`, `p90`, `pall`). 23 draws the view:
 1. Works out the viewer: admin (everything) or team lead (only projects where they are `teamlead`). Anyone else sees one line.
 2. Runs the **left-the-org check**: up to 8 linked emails per opening, each once a day, through the Users API. A miss is remembered in `leftcheck.strikes`; a second miss on a later day moves the person to `peopleleft`, removes them from members and tells the admins. A failed API call warns the admins once and changes nothing.
-3. Reads every ticket (all statuses, page by page) and its `stats` record.
+3. Reads every ticket (all statuses, page by page) and its stats record from meta field 8.
 4. Counts per period: outcomes, right first time (and the period before), lead agreement, median times by severity, per-project numbers and per-member numbers.
 
 #### 17 Flux (bot message handler)
@@ -673,7 +673,6 @@ erDiagram
         text assignee "email or unassigned"
         text meta "comma-separated fields"
         text details "990 characters: description + sections"
-        text stats "JSON: first recipient, moves, times"
     }
     conduitroutes {
         text ticketrec "id of the ticket record"
@@ -696,11 +695,12 @@ erDiagram
 | 4 | Reporter email | `priya@acme.com` |
 | 5 | Escalate to (lead or admins), `;`-separated | `lead@acme.com` |
 | 6 | Reminder hours | `2` |
-| 7 | Followers (joined duplicates), `;`-separated | `ravi@acme.com` |
+| 7 | Followers (joined duplicates), `;`-separated; `-` when empty and a stats record follows | `ravi@acme.com` |
+| 8 | Stats record for the Stats widget, `S:` then `key=value` pairs joined by `;` | `S:f=adesh@acme.com;v=direct;a=1761650000000;by=adesh@acme.com` |
 
 **`conduittickets.details`** is the description followed by sections that each start with `\n\n*Header:*`: `*AI note:*`, `*Likely files:*`, `*Routing notes:*`, `*Reporter added:*`, `*Also reported by:*`, `*Screenshots:*`. Cards are built by parsing these sections.
 
-**`conduittickets.stats`** is a small JSON record for the Stats widget. Every value is text:
+**The stats record (meta field 8)** keeps no commas, so it fits in `meta`. Its keys:
 
 | Key | Meaning |
 |---|---|
@@ -708,12 +708,12 @@ erDiagram
 | `v` | How: `direct`, `lead` (low confidence) or `owner` (nobody linked) |
 | `pk` | On lead-routed bugs, what the lead did: `top` (assigned the top suggestion), `other`, `self` |
 | `nm`, `fw`, `rm` | How many times it moved by Not mine, Forward and reminder |
-| `d` | Who passed it on (comma list) |
+| `d` | Who passed it on (emails joined by `\|`) |
 | `a`, `by` | When it was first accepted, and by whom |
 | `x`, `fx` | When it was marked fixed, and by whom |
 | `e`, `end` | When it ended, and how: `closed` or `wontfix` |
 
-Each write is a separate, failure-safe update, so a missing `stats` field never blocks a status change.
+Each write is a separate, failure-safe update of `meta` that keeps fields 1–7 as they are, so a failed write never blocks a status change. The duplicate handler (08) keeps field 8 when it adds a follower.
 
 **`conduitroutes.candidates`** is a JSON list, best first:
 ```json
@@ -1173,7 +1173,7 @@ An error inside an `if … else if …` chain is reported at the chain's first l
 - Blame shows who *last changed* a line, not who designed it. CODEOWNERS helps with that, and the age factor makes long-untouched code count less.
 - Flux cards fail in the sandbox because of the bot name.
 - Handlers that run without a user (schedulers, the webhook handler) can't read extension settings, so the left-the-org check runs when an admin or lead opens Conduit stats. If nobody opens it, nobody is checked (05 still skips leavers when assigning).
-- Stats start with bugs filed after the widget was added; older tickets have no `stats` record.
+- Stats start with bugs filed after the widget was added; older tickets have no stats record.
 
 ---
 

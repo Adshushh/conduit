@@ -698,20 +698,67 @@ for each wanted in statusList
 								zoho.cliq.updateRecord(routeDb,routeId,{"declined":declined,"pending":"","reminders":0,"changedat":nowMs},"conduitdata");
 							}
 							// Stats widget: count the move.
-							try
+							// The stats record lives in meta field 8 as S:key=value;key=value
+							stMap = Map();
+							for each stPart in meta
 							{
-								stMap = Map();
-								stText = ifnull(t.get("stats"),"").toString();
-								if(stText.startsWith("{"))
+								if(stPart.startsWith("S:"))
 								{
-									stMap = stText.toMap();
+									stPairs = stPart.subString(2).toList(";");
+									for each stPair in stPairs
+									{
+										if(stPair.contains("="))
+										{
+											stMap.put(stPair.getPrefix("="),stPair.getSuffix("="));
+										}
+									}
 								}
-								stMap.put("rm",(ifnull(stMap.get("rm"),"0").toString().toLong() + 1).toString());
-								zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()},"conduitdata");
 							}
-							catch (err)
+							stMap.put("rm",(ifnull(stMap.get("rm"),"0").toString().toLong() + 1).toString());
+							// Save the stats record as meta field 8. Field 7 (followers) gets "-" when empty.
+							stText = "";
+							for each stKey in stMap.keys()
 							{
-								info "stats not saved";
+								if(stText != "")
+								{
+									stText = stText + ";";
+								}
+								stText = stText + stKey + "=" + stMap.get(stKey).toString();
+							}
+							stMetaText = "";
+							stIndex = 0;
+							for each stPart in meta
+							{
+								if(stIndex < 7 && !stPart.startsWith("S:"))
+								{
+									stValue = stPart;
+									if(stIndex == 6 && stValue == "")
+									{
+										stValue = "-";
+									}
+									if(stIndex > 0)
+									{
+										stMetaText = stMetaText + ",";
+									}
+									stMetaText = stMetaText + stValue;
+									stIndex = stIndex + 1;
+								}
+							}
+							if(stIndex == 6)
+							{
+								stMetaText = stMetaText + ",-";
+								stIndex = 7;
+							}
+							if(stIndex == 7)
+							{
+								try
+								{
+									zoho.cliq.updateRecord(dbName,recordId,{"meta":stMetaText + ",S:" + stText},"conduitdata");
+								}
+								catch (err)
+								{
+									info "stats not saved";
+								}
 							}
 							movedMsg = {"text":"⏳ " + label + " has been passed to another developer so it gets picked up sooner."};
 							sent = true;

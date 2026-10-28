@@ -96,6 +96,11 @@ if(op == "dupjoin")
 		{
 			followers = dMeta.get(6);
 		}
+		// "-" marks an empty follower list when the stats record follows it
+		if(followers == "-")
+		{
+			followers = "";
+		}
 		if(!followers.toList(";").contains(me) && me != dMeta.get(3))
 		{
 			if(followers == "")
@@ -122,6 +127,14 @@ if(op == "dupjoin")
 			n = n + 1;
 		}
 		metaStr = metaStr + "," + followers;
+		// keep the stats record (meta field 8)
+		for each dPart in dMeta
+		{
+			if(dPart.startsWith("S:"))
+			{
+				metaStr = metaStr + "," + dPart;
+			}
+		}
 		dDetails = ifnull(dTicket.get("details"),"").toString();
 		extra = tDetails;
 		if(extra.contains("\n\n*AI note:*"))
@@ -825,28 +838,65 @@ if(op == "dupnew")
 		}
 	}
 	// Stats widget: who the bug went to first.
-	stFirst = Map();
+	stMap = Map();
 	if(newAssignee != "")
 	{
-		stFirst.put("f",newAssignee);
-		stFirst.put("v","direct");
+		stMap.put("f",newAssignee);
+		stMap.put("v","direct");
 	}
 	else
 	{
-		stFirst.put("f","lead");
-		stFirst.put("v","owner");
+		stMap.put("f","lead");
+		stMap.put("v","owner");
 		if(lowConfidence)
 		{
-			stFirst.put("v","lead");
+			stMap.put("v","lead");
 		}
 	}
-	try
+	// Save the stats record as meta field 8. Field 7 (followers) gets "-" when empty.
+	stText = "";
+	for each stKey in stMap.keys()
 	{
-		zoho.cliq.updateRecord(dbName,recordId,{"stats":stFirst.toString()});
+		if(stText != "")
+		{
+			stText = stText + ";";
+		}
+		stText = stText + stKey + "=" + stMap.get(stKey).toString();
 	}
-	catch (err)
+	stMetaText = "";
+	stIndex = 0;
+	for each stPart in meta
 	{
-		info "stats not saved";
+		if(stIndex < 7 && !stPart.startsWith("S:"))
+		{
+			stValue = stPart;
+			if(stIndex == 6 && stValue == "")
+			{
+				stValue = "-";
+			}
+			if(stIndex > 0)
+			{
+				stMetaText = stMetaText + ",";
+			}
+			stMetaText = stMetaText + stValue;
+			stIndex = stIndex + 1;
+		}
+	}
+	if(stIndex == 6)
+	{
+		stMetaText = stMetaText + ",-";
+		stIndex = 7;
+	}
+	if(stIndex == 7)
+	{
+		try
+		{
+			zoho.cliq.updateRecord(dbName,recordId,{"meta":stMetaText + ",S:" + stText});
+		}
+		catch (err)
+		{
+			info "stats not saved";
+		}
 	}
 	if(routeId != "")
 	{

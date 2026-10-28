@@ -932,22 +932,24 @@ else if(formName == "ticketnote")
 	assignee = ifnull(ticket.get("assignee"),"unassigned");
 	tTitle = ticket.get("title");
 	tDetails = ifnull(ticket.get("details"),"");
-	// Stats widget record: who it went to first, hand-offs, and when it was accepted, fixed and closed.
-	stMap = Map();
-	try
-	{
-		stText = ifnull(ticket.get("stats"),"").toString();
-		if(stText.startsWith("{"))
-		{
-			stMap = stText.toMap();
-		}
-	}
-	catch (err)
-	{
-		stMap = Map();
-	}
 	// meta: severity, project, chat, reporter, escalate to, reminder hours, followers
 	meta = ticket.get("meta").toList();
+	// The stats record lives in meta field 8 as S:key=value;key=value
+	stMap = Map();
+	for each stPart in meta
+	{
+		if(stPart.startsWith("S:"))
+		{
+			stPairs = stPart.subString(2).toList(";");
+			for each stPair in stPairs
+			{
+				if(stPair.contains("="))
+				{
+					stMap.put(stPair.getPrefix("="),stPair.getSuffix("="));
+				}
+			}
+		}
+	}
 	tSeverity = meta.get(0);
 	tService = meta.get(1);
 	originChat = meta.get(2);
@@ -957,6 +959,11 @@ else if(formName == "ticketnote")
 	if(meta.size() > 6)
 	{
 		followers = meta.get(6).replaceAll(";",",");
+	}
+	// "-" marks an empty follower list when the stats record follows it
+	if(followers == "-")
+	{
+		followers = "";
 	}
 	label = ticketId + " (" + tTitle + ")";
 	routeId = "";
@@ -1259,13 +1266,50 @@ else if(formName == "ticketnote")
 		zoho.cliq.updateRecord(dbName,recordId,{"status":"Won't fix"});
 		stMap.put("e",nowMs.toString());
 		stMap.put("end","wontfix");
-		try
+		// Save the stats record as meta field 8. Field 7 (followers) gets "-" when empty.
+		stText = "";
+		for each stKey in stMap.keys()
 		{
-			zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()});
+			if(stText != "")
+			{
+				stText = stText + ";";
+			}
+			stText = stText + stKey + "=" + stMap.get(stKey).toString();
 		}
-		catch (err)
+		stMetaText = "";
+		stIndex = 0;
+		for each stPart in meta
 		{
-			info "stats not saved";
+			if(stIndex < 7 && !stPart.startsWith("S:"))
+			{
+				stValue = stPart;
+				if(stIndex == 6 && stValue == "")
+				{
+					stValue = "-";
+				}
+				if(stIndex > 0)
+				{
+					stMetaText = stMetaText + ",";
+				}
+				stMetaText = stMetaText + stValue;
+				stIndex = stIndex + 1;
+			}
+		}
+		if(stIndex == 6)
+		{
+			stMetaText = stMetaText + ",-";
+			stIndex = 7;
+		}
+		if(stIndex == 7)
+		{
+			try
+			{
+				zoho.cliq.updateRecord(dbName,recordId,{"meta":stMetaText + ",S:" + stText});
+			}
+			catch (err)
+			{
+				info "stats not saved";
+			}
 		}
 		outcome = "🚫 " + label + " closed as won't fix by " + myName + ".\n*Reason:* " + note;
 		if(followers != "")
@@ -1475,13 +1519,50 @@ else if(formName == "ticketnote")
 		{
 			stMap.put("pk","other");
 		}
-		try
+		// Save the stats record as meta field 8. Field 7 (followers) gets "-" when empty.
+		stText = "";
+		for each stKey in stMap.keys()
 		{
-			zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()});
+			if(stText != "")
+			{
+				stText = stText + ";";
+			}
+			stText = stText + stKey + "=" + stMap.get(stKey).toString();
 		}
-		catch (err)
+		stMetaText = "";
+		stIndex = 0;
+		for each stPart in meta
 		{
-			info "stats not saved";
+			if(stIndex < 7 && !stPart.startsWith("S:"))
+			{
+				stValue = stPart;
+				if(stIndex == 6 && stValue == "")
+				{
+					stValue = "-";
+				}
+				if(stIndex > 0)
+				{
+					stMetaText = stMetaText + ",";
+				}
+				stMetaText = stMetaText + stValue;
+				stIndex = stIndex + 1;
+			}
+		}
+		if(stIndex == 6)
+		{
+			stMetaText = stMetaText + ",-";
+			stIndex = 7;
+		}
+		if(stIndex == 7)
+		{
+			try
+			{
+				zoho.cliq.updateRecord(dbName,recordId,{"meta":stMetaText + ",S:" + stText});
+			}
+			catch (err)
+			{
+				info "stats not saved";
+			}
 		}
 		if(routeId != "")
 		{
@@ -2354,28 +2435,65 @@ else if(formName == "ticketnote")
 				routeOutcome = routeOutcome + "No linked developer is available for this bug, so it went to " + escalateName + ".";
 			}
 			// Stats widget: who the bug went to first.
-			stFirst = Map();
+			stMap = Map();
 			if(newAssignee != "")
 			{
-				stFirst.put("f",newAssignee);
-				stFirst.put("v","direct");
+				stMap.put("f",newAssignee);
+				stMap.put("v","direct");
 			}
 			else
 			{
-				stFirst.put("f","lead");
-				stFirst.put("v","owner");
+				stMap.put("f","lead");
+				stMap.put("v","owner");
 				if(lowConfidence)
 				{
-					stFirst.put("v","lead");
+					stMap.put("v","lead");
 				}
 			}
-			try
+			// Save the stats record as meta field 8. Field 7 (followers) gets "-" when empty.
+			stText = "";
+			for each stKey in stMap.keys()
 			{
-				zoho.cliq.updateRecord(dbName,recordId,{"stats":stFirst.toString()});
+				if(stText != "")
+				{
+					stText = stText + ";";
+				}
+				stText = stText + stKey + "=" + stMap.get(stKey).toString();
 			}
-			catch (err)
+			stMetaText = "";
+			stIndex = 0;
+			for each stPart in meta
 			{
-				info "stats not saved";
+				if(stIndex < 7 && !stPart.startsWith("S:"))
+				{
+					stValue = stPart;
+					if(stIndex == 6 && stValue == "")
+					{
+						stValue = "-";
+					}
+					if(stIndex > 0)
+					{
+						stMetaText = stMetaText + ",";
+					}
+					stMetaText = stMetaText + stValue;
+					stIndex = stIndex + 1;
+				}
+			}
+			if(stIndex == 6)
+			{
+				stMetaText = stMetaText + ",-";
+				stIndex = 7;
+			}
+			if(stIndex == 7)
+			{
+				try
+				{
+					zoho.cliq.updateRecord(dbName,recordId,{"meta":stMetaText + ",S:" + stText});
+				}
+				catch (err)
+				{
+					info "stats not saved";
+				}
 			}
 			if(routeId != "")
 			{
