@@ -3,7 +3,7 @@
 Copy Conduit's handlers to the clipboard one by one, ready to paste into Cliq.
 
     python3 tools/paste.py            files changed since your last publish
-    python3 tools/paste.py --all      all 21 handlers
+    python3 tools/paste.py --all      all handlers
     python3 tools/paste.py 05 06      just these
     python3 tools/paste.py --list     show what changed, copy nothing
 
@@ -45,6 +45,8 @@ HANDLERS = [
     ("19", "commands/19-command-sweep.dg", "Command /sweep: execution handler"),
     ("20", "functions/20-function-conduitsweepform.dg", "Function: conduitsweepform"),
     ("21", "functions/21-function-conduitsweepaction.dg", "Function: conduitsweepaction"),
+    ("22", "widgets/22-widget-stats-tabs.dg", "Widget Conduit stats: tabs handler"),
+    ("23", "widgets/23-widget-stats-view.dg", "Widget Conduit stats: view handler"),
 ]
 
 WEBHOOK_PLACEHOLDER = "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=PASTE_APP_KEY"

@@ -326,6 +326,130 @@ if(key == "edit")
 	inputs.add({"label":"Access token","name":"token","type":"text","placeholder":"Unchanged","mandatory":false});
 	return {"type":"form","title":"Edit repository","name":"conduitreporeindex","hint":"Change the branch or token. The index is rebuilt in the background and bugs keep routing meanwhile.","button_label":"Save and rebuild","inputs":inputs,"action":{"type":"invoke.function","name":"conduitreporeindex"}};
 }
+// Teams: each project with its team lead and members. Members only decide what the Stats widget shows.
+if(key == "teams" || key == "membersadd" || key == "membersremove")
+{
+	teamMe = user.get("email").toLowerCase();
+	teamAdmins = "";
+	try
+	{
+		p = zoho.cliq.extension.getProperties("admins");
+		if(p != null && p.get("admins") != null)
+		{
+			teamAdmins = p.get("admins").toString().toLowerCase();
+		}
+	}
+	catch (err)
+	{
+		teamAdmins = "";
+	}
+	teamAdminList = teamAdmins.toList(",");
+	if(!teamAdminList.contains(teamMe))
+	{
+		return {"text":"Only a Conduit admin can change teams."};
+	}
+	if(options.size() == 0)
+	{
+		return {"text":"No repositories connected."};
+	}
+	if(key == "membersadd")
+	{
+		inputs = List();
+		teamProject = {"label":"Project","name":"servicename","type":"select","placeholder":"Select a project","mandatory":true,"options":options};
+		if(options.size() == 1)
+		{
+			teamProject.put("value",options.get(0).get("value"));
+		}
+		inputs.add(teamProject);
+		memberPick = Map();
+		memberPick.put("label","Members to add");
+		memberPick.put("name","addmembers");
+		memberPick.put("type","native_select");
+		memberPick.put("data_source","contacts");
+		memberPick.put("multiple",true);
+		memberPick.put("max_selections",20);
+		memberPick.put("placeholder","Choose people");
+		memberPick.put("mandatory",true);
+		inputs.add(memberPick);
+		return {"type":"form","title":"Add members","name":"membersadd","hint":"Members decide whose numbers team leads see in the Stats widget. Routing is not affected.","button_label":"Add","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
+	}
+	if(key == "membersremove")
+	{
+		removeChoices = List();
+		removeMap = Map();
+		removeNo = 0;
+		for each teamProjectName in services.keys()
+		{
+			teamSvc = services.get(teamProjectName);
+			teamMembersText = ifnull(teamSvc.get("members"),"").toString();
+			teamMemberList = teamMembersText.toList(",");
+			for each teamMemberItem in teamMemberList
+			{
+				teamMemberEmail = teamMemberItem.trim();
+				if(teamMemberEmail != "" && removeNo < 40)
+				{
+					removeNo = removeNo + 1;
+					removeId = "mem_" + removeNo.toString();
+					if(removeNo < 10)
+					{
+						removeId = "mem_0" + removeNo.toString();
+					}
+					removeChoices.add({"label":teamProjectName + " · " + teamMemberEmail,"value":removeId});
+					removeMap.put(removeId,teamProjectName + "|" + teamMemberEmail);
+				}
+			}
+		}
+		if(removeChoices.size() == 0)
+		{
+			return {"text":"No project has members yet."};
+		}
+		removeInput = Map();
+		removeInput.put("type","checkbox");
+		removeInput.put("name","members");
+		removeInput.put("label","Remove");
+		removeInput.put("mandatory",true);
+		removeInput.put("options",removeChoices);
+		inputs = List();
+		inputs.add(removeInput);
+		inputs.add({"type":"hidden","name":"memberkeys","value":removeMap.toString()});
+		return {"type":"form","title":"Remove members","name":"membersremove","button_label":"Remove","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
+	}
+	teamRows = List();
+	for each teamProjectName in services.keys()
+	{
+		teamSvc = services.get(teamProjectName);
+		teamLeadNow = ifnull(teamSvc.get("teamlead"),"").toString();
+		if(teamLeadNow == "")
+		{
+			teamLeadNow = "Not set";
+		}
+		teamMembersText = ifnull(teamSvc.get("members"),"").toString();
+		teamMemberCount = 0;
+		teamMemberList = teamMembersText.toList(",");
+		for each teamMemberItem in teamMemberList
+		{
+			if(teamMemberItem.trim() != "")
+			{
+				teamMemberCount = teamMemberCount + 1;
+			}
+		}
+		teamMembersShown = teamMembersText.replaceAll(",",", ");
+		if(teamMemberCount == 0)
+		{
+			teamMembersShown = "None yet";
+		}
+		if(teamMembersShown.length() > 160)
+		{
+			teamMembersShown = teamMembersShown.subString(0,159) + "…";
+		}
+		teamRows.add({"Project":teamProjectName,"Team lead":teamLeadNow,"Members":teamMembersShown});
+	}
+	teamButtons = List();
+	teamButtons.add({"label":"Team leads","type":"+","key":"teamleads","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+	teamButtons.add({"label":"Add members","type":"+","key":"membersadd","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+	teamButtons.add({"label":"Remove members","type":"-","key":"membersremove","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+	return {"text":"Team leads get bugs nobody owns. Members decide whose numbers team leads see in the Stats widget.","card":{"title":"Teams","theme":"modern-inline"},"slides":{{"type":"table","data":{"headers":{"Project","Team lead","Members"},"rows":teamRows}}},"buttons":teamButtons};
+}
 if(key == "teamleads")
 {
 	if(options.size() == 0)
@@ -475,7 +599,7 @@ if(key == "settings")
 	}
 	return {"type":"form","title":"Settings","name":"settings","button_label":"Save","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
 }
-if(key == "people" || key == "peoplelink" || key == "peopleunlink")
+if(key == "people" || key == "peoplelink" || key == "peopleunlink" || key == "peoplerestore")
 {
 	people = Map();
 	try
@@ -489,6 +613,36 @@ if(key == "people" || key == "peoplelink" || key == "peopleunlink")
 	catch (err)
 	{
 		people = Map();
+	}
+	// People who left the organization, unlinked by the daily check. Restore brings them back.
+	peopleLeft = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("peopleleft");
+		if(p != null && p.get("peopleleft") != null)
+		{
+			peopleLeft = p.get("peopleleft").toMap();
+		}
+	}
+	catch (err)
+	{
+		peopleLeft = Map();
+	}
+	if(key == "peoplerestore")
+	{
+		if(peopleLeft.size() == 0)
+		{
+			return {"text":"Nobody is marked as having left."};
+		}
+		leftOptions = List();
+		for each leftGh in peopleLeft.keys()
+		{
+			leftItem = peopleLeft.get(leftGh).toString().toMap();
+			leftOptions.add({"label":leftGh + " → " + ifnull(leftItem.get("email"),"").toString(),"value":leftGh});
+		}
+		inputs = List();
+		inputs.add({"label":"Developer","name":"github","type":"select","placeholder":"Select a developer","mandatory":true,"options":leftOptions});
+		return {"type":"form","title":"Restore developer","name":"restoredev","hint":"Brings back their GitHub links and project memberships. They must be an active member of this organization.","button_label":"Restore","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
 	}
 	if(key == "peoplelink")
 	{
@@ -522,7 +676,18 @@ if(key == "people" || key == "peoplelink" || key == "peopleunlink")
 	devButtons = List();
 	devButtons.add({"label":"Link developer","type":"+","key":"peoplelink","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 	devButtons.add({"label":"Unlink developer","type":"-","key":"peopleunlink","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
-	if(people.size() == 0)
+	devSlides = List();
+	leftRows = List();
+	for each leftGh in peopleLeft.keys()
+	{
+		leftItem = peopleLeft.get(leftGh).toString().toMap();
+		leftRows.add({"GitHub user":leftGh,"Cliq user":ifnull(leftItem.get("email"),"").toString(),"Since":ifnull(leftItem.get("when"),"").toString()});
+	}
+	if(leftRows.size() > 0)
+	{
+		devButtons.add({"label":"Restore developer","type":"+","key":"peoplerestore","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+	}
+	if(people.size() == 0 && leftRows.size() == 0)
 	{
 		return {"text":"No developers linked.","card":{"title":"Developers","theme":"modern-inline"},"buttons":devButtons};
 	}
@@ -531,6 +696,14 @@ if(key == "people" || key == "peoplelink" || key == "peopleunlink")
 	{
 		devRows.add({"GitHub user":gh,"Cliq user":people.get(gh)});
 	}
-	return {"text":people.size().toString() + " linked","card":{"title":"Developers","theme":"modern-inline"},"slides":{{"type":"table","data":{"headers":{"GitHub user","Cliq user"},"rows":devRows}}},"buttons":devButtons};
+	if(devRows.size() > 0)
+	{
+		devSlides.add({"type":"table","title":"Linked","data":{"headers":{"GitHub user","Cliq user"},"rows":devRows}});
+	}
+	if(leftRows.size() > 0)
+	{
+		devSlides.add({"type":"table","title":"Left the org","data":{"headers":{"GitHub user","Cliq user","Since"},"rows":leftRows}});
+	}
+	return {"text":people.size().toString() + " linked","card":{"title":"Developers","theme":"modern-inline"},"slides":devSlides,"buttons":devButtons};
 }
 return {"text":"Unknown option."};

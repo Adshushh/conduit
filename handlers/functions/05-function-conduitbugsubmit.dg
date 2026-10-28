@@ -739,6 +739,59 @@ for each cand in candList
 		newAssignee = candEmail;
 	}
 }
+// Someone who left the organization cannot take the bug, so move on to the next candidate.
+// Only a clean answer from Cliq counts; if the check fails, the bug goes out as usual.
+activeDone = false;
+for each activeTry in {1,2,3}
+{
+	if(!activeDone && newAssignee != "")
+	{
+		activeFound = true;
+		try
+		{
+			activeResp = invokeurl
+			[
+				url :"https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(newAssignee)
+				type :GET
+				connection:"conduitcliq"
+				detailed:true
+			];
+			if(activeResp.get("responseCode").toString() == "200")
+			{
+				activeFound = false;
+				activeList = activeResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
+				for each activeItem in activeList
+				{
+					if(ifnull(activeItem.toString().toMap().get("email_id"),"").toString().toLowerCase() == newAssignee)
+					{
+						activeFound = true;
+					}
+				}
+			}
+		}
+		catch (err)
+		{
+			activeFound = true;
+		}
+		if(activeFound)
+		{
+			activeDone = true;
+		}
+		else
+		{
+			declined = declined + "," + newAssignee;
+			newAssignee = "";
+			for each activeCand in candList
+			{
+				activeEmail = ifnull(activeCand.get("cliq"),"").toString().toLowerCase();
+				if(newAssignee == "" && activeEmail != "" && !declined.toList(",").contains(activeEmail))
+				{
+					newAssignee = activeEmail;
+				}
+			}
+		}
+	}
+}
 // Below the minimum confidence, the team lead picks the owner instead.
 // Candidates carry pct (confidence) and share. The first also carries where, the AI view of the code.
 chosenPct = 100;
@@ -1233,6 +1286,30 @@ if(newAssignee == "")
 		adminsDelivered = false;
 	}
 	routeOutcome = "With the " + svcName + " team";
+}
+// Stats widget: who the bug went to first.
+stFirst = Map();
+if(newAssignee != "")
+{
+	stFirst.put("f",newAssignee);
+	stFirst.put("v","direct");
+}
+else
+{
+	stFirst.put("f","lead");
+	stFirst.put("v","owner");
+	if(lowConfidence)
+	{
+		stFirst.put("v","lead");
+	}
+}
+try
+{
+	zoho.cliq.updateRecord(dbName,recordId,{"stats":stFirst.toString()});
+}
+catch (err)
+{
+	info "stats not saved";
 }
 if(routeId != "")
 {

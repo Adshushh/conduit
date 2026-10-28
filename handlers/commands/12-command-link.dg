@@ -72,16 +72,49 @@ if(github == "")
 		devButtons = List();
 		devButtons.add({"label":"Link developer","type":"+","key":"peoplelink","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 		devButtons.add({"label":"Unlink developer","type":"-","key":"peopleunlink","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
-		if(people.size() == 0)
+		// People who left the organization, unlinked by the daily check.
+		peopleLeft = Map();
+		try
+		{
+			p = zoho.cliq.extension.getProperties("peopleleft");
+			if(p != null && p.get("peopleleft") != null)
+			{
+				peopleLeft = p.get("peopleleft").toMap();
+			}
+		}
+		catch (err)
+		{
+			peopleLeft = Map();
+		}
+		leftRows = List();
+		for each leftGh in peopleLeft.keys()
+		{
+			leftItem = peopleLeft.get(leftGh).toString().toMap();
+			leftRows.add({"GitHub user":leftGh,"Cliq user":ifnull(leftItem.get("email"),"").toString(),"Since":ifnull(leftItem.get("when"),"").toString()});
+		}
+		if(leftRows.size() > 0)
+		{
+			devButtons.add({"label":"Restore developer","type":"+","key":"peoplerestore","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+		}
+		if(people.size() == 0 && leftRows.size() == 0)
 		{
 			return {"text":"No developers linked.","card":{"title":"Developers","theme":"modern-inline"},"buttons":devButtons};
 		}
+		devSlides = List();
 		devRows = List();
 		for each gh in people.keys()
 		{
 			devRows.add({"GitHub user":gh,"Cliq user":people.get(gh)});
 		}
-		return {"text":people.size().toString() + " linked","card":{"title":"Developers","theme":"modern-inline"},"slides":{{"type":"table","data":{"headers":{"GitHub user","Cliq user"},"rows":devRows}}},"buttons":devButtons};
+		if(devRows.size() > 0)
+		{
+			devSlides.add({"type":"table","title":"Linked","data":{"headers":{"GitHub user","Cliq user"},"rows":devRows}});
+		}
+		if(leftRows.size() > 0)
+		{
+			devSlides.add({"type":"table","title":"Left the org","data":{"headers":{"GitHub user","Cliq user","Since"},"rows":leftRows}});
+		}
+		return {"text":people.size().toString() + " linked","card":{"title":"Developers","theme":"modern-inline"},"slides":devSlides,"buttons":devButtons};
 	}
 	mine = List();
 	for each gh in people.keys()

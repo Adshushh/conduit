@@ -34,6 +34,20 @@ status = ticket.get("status");
 assignee = ifnull(ticket.get("assignee"),"unassigned");
 tTitle = ticket.get("title");
 tDetails = ifnull(ticket.get("details"),"");
+// Stats widget record: who it went to first, hand-offs, and when it was accepted, fixed and closed.
+stMap = Map();
+try
+{
+	stText = ifnull(ticket.get("stats"),"").toString();
+	if(stText.startsWith("{"))
+	{
+		stMap = stText.toMap();
+	}
+}
+catch (err)
+{
+	stMap = Map();
+}
 // meta: severity, project, chat, reporter, escalate to, reminder hours, followers
 meta = ticket.get("meta").toList();
 tSeverity = meta.get(0);
@@ -392,7 +406,35 @@ if(op == "assignto")
 	{
 		return {"text":pickEmail + " couldn't be messaged (not subscribed to Flux). Choose someone else or use Forward."};
 	}
+	topEmail = "";
+	for each topCand in candList
+	{
+		topCandEmail = ifnull(topCand.get("cliq"),"").toString().toLowerCase();
+		if(topEmail == "" && topCandEmail != "" && !declined.toList(",").contains(topCandEmail))
+		{
+			topEmail = topCandEmail;
+		}
+	}
+	if(ifnull(stMap.get("pk"),"").toString() == "")
+	{
+		if(pickEmail == topEmail)
+		{
+			stMap.put("pk","top");
+		}
+		else
+		{
+			stMap.put("pk","other");
+		}
+	}
 	zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":pickEmail});
+	try
+	{
+		zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()});
+	}
+	catch (err)
+	{
+		info "stats not saved";
+	}
 	if(routeId != "")
 	{
 		zoho.cliq.updateRecord(routeDb,routeId,{"reminders":0,"changedat":nowMs});
@@ -474,7 +516,24 @@ else if(op == "accept")
 	{
 		return {"text":label + " is assigned to " + assignee + "."};
 	}
+	if(ifnull(stMap.get("a"),"").toString() == "")
+	{
+		stMap.put("a",nowMs.toString());
+		stMap.put("by",me);
+	}
+	if(ifnull(stMap.get("f"),"").toString() == "lead" && ifnull(stMap.get("pk"),"").toString() == "")
+	{
+		stMap.put("pk","self");
+	}
 	zoho.cliq.updateRecord(dbName,recordId,{"status":"In progress","assignee":me});
+	try
+	{
+		zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()});
+	}
+	catch (err)
+	{
+		info "stats not saved";
+	}
 	if(routeId != "")
 	{
 		zoho.cliq.updateRecord(routeDb,routeId,{"reminders":0,"changedat":nowMs});
@@ -542,6 +601,24 @@ else if(op == "notmine")
 		return {"text":label + " is " + statusWords + ", so this can't be done now."};
 	}
 	declined = declined + "," + me;
+	stMap.put("nm",(ifnull(stMap.get("nm"),"0").toString().toLong() + 1).toString());
+	stPassed = ifnull(stMap.get("d"),"").toString();
+	if(!stPassed.toList(",").contains(me))
+	{
+		if(stPassed != "")
+		{
+			stPassed = stPassed + ",";
+		}
+		stMap.put("d",stPassed + me);
+	}
+	try
+	{
+		zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()});
+	}
+	catch (err)
+	{
+		info "stats not saved";
+	}
 	newAssignee = "";
 	for each cand in candList
 	{
@@ -715,7 +792,17 @@ else if(op == "fixed")
 	{
 		return {"text":label + " is assigned to " + assignee + "."};
 	}
+	stMap.put("x",nowMs.toString());
+	stMap.put("fx",me);
 	zoho.cliq.updateRecord(dbName,recordId,{"status":"Fixed"});
+	try
+	{
+		zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()});
+	}
+	catch (err)
+	{
+		info "stats not saved";
+	}
 	if(routeId != "")
 	{
 		zoho.cliq.updateRecord(routeDb,routeId,{"reminders":0,"changedat":nowMs});
@@ -778,7 +865,17 @@ else if(op == "close" || op == "broken")
 	}
 	if(op == "close")
 	{
+		stMap.put("e",nowMs.toString());
+		stMap.put("end","closed");
 		zoho.cliq.updateRecord(dbName,recordId,{"status":"Closed"});
+		try
+		{
+			zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()});
+		}
+		catch (err)
+		{
+			info "stats not saved";
+		}
 		if(followers != "")
 		{
 			try
@@ -1161,6 +1258,30 @@ else if(op == "answer" || op == "skip")
 				adminsDelivered = false;
 			}
 			routeOutcome = routeOutcome + "No linked developer is available for this bug, so it went to " + escalateName + ".";
+		}
+		// Stats widget: who the bug went to first.
+		stFirst = Map();
+		if(newAssignee != "")
+		{
+			stFirst.put("f",newAssignee);
+			stFirst.put("v","direct");
+		}
+		else
+		{
+			stFirst.put("f","lead");
+			stFirst.put("v","owner");
+			if(lowConfidence)
+			{
+				stFirst.put("v","lead");
+			}
+		}
+		try
+		{
+			zoho.cliq.updateRecord(dbName,recordId,{"stats":stFirst.toString()});
+		}
+		catch (err)
+		{
+			info "stats not saved";
 		}
 		if(routeId != "")
 		{

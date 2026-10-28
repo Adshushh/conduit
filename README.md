@@ -107,7 +107,7 @@ Bugs in code written by someone who isn't linked go to the team lead as **Needs 
 ### Step 6: Turn on reminders (recommended)
 In `/repo`, click **Reminders**, then **Turn on**. Cliq asks you for a webhook token. Create one in Cliq under **Bots & Tools → Webhook Tokens** and paste it in.
 
-With reminders on, Conduit checks open tickets every 30 minutes. How long a bug can wait depends on its severity: **Blocker** 1 hour, **High** 2 hours, **Medium** the interval in Settings, **Low** twice that.
+With reminders on, Conduit checks open tickets every 5 minutes. How long a bug can wait depends on its severity: **Blocker** 1 hour, **High** 2 hours, **Medium** the interval in Settings, **Low** twice that.
 - If a developer hasn't acted on a ticket within the reminder interval, Flux reminds them. If they stay silent after the reminder, the ticket moves to the next most likely developer.
 - If a ticket has no owner, the team lead gets **one** reminder message per check listing every unowned bug that's due, up to 3 reminders per bug. After that, it only appears in the daily digest.
 
@@ -117,10 +117,28 @@ You can turn reminders off again from the same button.
 | Task | How |
 |---|---|
 | Change a project's branch or token | `/repo` → **Edit repo**. Leave the branch or token blank to keep the current one. The index is rebuilt in the background, and bugs keep routing with the old one until it's ready. |
-| Change a project's team lead | `/repo` → **Team leads** |
+| Change a project's team lead | `/repo` → **Teams** → **Team leads** |
+| Add or remove project members | `/repo` → **Teams** → **Add members** / **Remove members**. Members decide whose numbers the team lead sees in the **Conduit stats** widget. Routing doesn't use them. |
+| See statistics | Open the **Conduit stats** widget. See [Statistics](#statistics-the-conduit-stats-widget). |
+| Restore someone marked as having left | `/link` → **Restore developer** |
 | Remove a project | `/repo` → **Remove repo**. This also deletes its code index and duplicate-detection memory. |
 | See or change developer links | `/link` |
 | Delete data in bulk | `/sweep`: tick what to delete (tickets, repositories, developer links, other administrators), click **Continue**, then confirm with **Sweep now**. Repositories can only be swept together with their tickets. **This cannot be undone.** |
+
+### Statistics: the Conduit stats widget
+Admins and team leads have a second widget, **Conduit stats**. Its tabs are periods: **7 days**, **30 days**, **90 days** and **All time**. Each tab shows:
+
+| Section | Admins | Team leads |
+|---|---|---|
+| **Routing:** routed right first time (the first person Conduit picked took the bug, with no Not mine, Forward or reminder move), compared with the period before; how often the lead agreed with Conduit's top suggestion; a chart of outcomes | ✅ | ❌ |
+| **Speed:** median time from filing to accept, fix and close, by severity; Blockers accepted within 1 hour | All projects | Their projects |
+| **Projects:** filed, open now, duplicates caught, average hand-offs (plus right-first-time for admins) | All projects | Their projects |
+| **People:** for each project's members, tickets assigned now, accepted, fixed and passed on | Every project, plus "Not in a project" | Members of their projects, counting only those projects' tickets |
+
+Routing and Speed only count bugs filed after the widget was added; the widget says since when. Add members in `/repo → Teams` so team leads see their people.
+
+### When someone leaves the organization
+Once a day, the first time an admin or lead opens **Conduit stats**, Conduit checks that every linked developer is still an active member of your Cliq organization. Someone missing on two different days is unlinked and removed from project members, and admins get a Flux message. Their code then counts as unlinked, so their bugs go to the next likely developer or to the team lead. If it was a mistake, use `/link` → **Restore developer**. Conduit also skips someone who has left at the moment it assigns a bug.
 
 ### Troubleshooting
 | What you see | What to do |
@@ -171,6 +189,9 @@ Open **My tickets** from the Cliq sidebar. As a team lead you see four tabs:
 - **Assigned to me** and **Reported by me:** the same tabs everyone has.
 
 Click **Open in Flux** on any ticket to get its card with the buttons that fit your role.
+
+### The Conduit stats widget
+Open **Conduit stats** from the sidebar to see your projects: how fast bugs are accepted, fixed and closed, duplicates caught, hand-offs, and each member's numbers (assigned now, accepted, fixed, passed on). Ask an admin to add your team in `/repo → Teams` if the People section says "No members yet".
 
 ### Tips
 - Ask your developers to `/link` their GitHub accounts. The more people are linked, the fewer tickets land on you.
@@ -275,7 +296,7 @@ flowchart LR
 
     subgraph Catalyst["Zoho Catalyst"]
         IDX["Indexer<br/>Flask on AppSail"]
-        CRON["Cron conduittick<br/>every 30 min"]
+        CRON["Cron conduittick<br/>every 5 min"]
         QML["QuickML<br/>GLM-4.7-Flash"]
     end
 
@@ -307,7 +328,7 @@ flowchart LR
 | Embedding model | `multilingual-e5-large`, run by Pinecone | Turns text into vectors (Pinecone "integrated embedding") |
 | AI triage | Catalyst QuickML (GLM-4.7-Flash), then Groq `openai/gpt-oss-120b` | Ranks the found code, writes a note, asks questions, rates confidence |
 | Blame | GitHub GraphQL API | Who last changed each line |
-| Timer | Catalyst cron `conduittick` | Calls `/tick` every 30 minutes |
+| Timer | Catalyst cron `conduittick` | Calls `/tick` every 5 minutes, which also keeps the indexer awake |
 | Deploys | GitHub Actions | Tests and deploys the indexer on every push to `main` |
 
 ---
@@ -438,7 +459,7 @@ HMAC is a way to prove a message came from someone who knows a secret, without s
 - encrypt and tag the stored registry and repo records.
 
 ### Cron
-A cron job runs on a schedule. Catalyst's cron `conduittick` calls the indexer every 30 minutes, which then wakes every org's reminder handler.
+A cron job runs on a schedule. Catalyst's cron `conduittick` calls the indexer every 5 minutes. That keeps the indexer awake and wakes every org's reminder handler.
 
 ### Debouncing
 When several pushes arrive close together, Conduit waits until no push came for 2 minutes and then re-indexes once. That's **debouncing**: it avoids rebuilding five times for five quick pushes.
@@ -475,6 +496,8 @@ flowchart TB
     MA13["13 Report as bug<br/>(message action)"]
     W14["14 Widget tabs"]
     W15["15 Widget view"]
+    W22["22 Stats tabs"]
+    W23["23 Stats view<br/>(+ left-the-org check)"]
     BOT17["17 Flux bot<br/>(screenshots)"]
     SCH16["16 conduitdigest<br/>(daily 9:30)"]
     WH18["18 Incoming webhook<br/>(reminders)"]
@@ -496,6 +519,7 @@ flowchart TB
     C11 --> F05
     MA13 --> F05
     W14 --> W15 --> F09
+    W22 --> W23
     F09 --> F05
     F05 --> F06 & F08
     F06 --> F07
@@ -516,10 +540,12 @@ Every button on the `/repo` card. It reads the button `key` and branches:
 | `create` | Opens the **Add repository** form (handled by 02) |
 | `edit` | Opens **Edit repository** (03): project dropdown, optional branch and token |
 | `delete` | Opens **Remove repository** (04) |
+| `teams` | The **Teams** card: each project's lead and members, with Team leads, Add members and Remove members buttons. Admins only |
 | `teamleads` | Opens the **Team leads** form (07, form `teamleads`) |
+| `membersadd`, `membersremove` | Open **Add members** (project + people picker) and **Remove members** (checkboxes `mem_01`… mapped to project and email through a hidden `memberkeys` field), handled in 07 |
 | `settings` | Opens **Settings** (07, form `settings`): admins, reminder interval, minimum confidence, indexer URL/secret |
 | `reminders`, `remindon`, `remindoff` | Shows reminder state; turning on asks Cliq for a webhook token (`user_webhook_token`) and calls the indexer's `/reminders/connect` with the org's incoming-webhook URL and that token |
-| `people`, `peoplelink`, `peopleunlink` | The Developers card and its Link/Unlink forms (07) |
+| `people`, `peoplelink`, `peopleunlink`, `peoplerestore` | The Developers card (Linked, plus Left the org) and its Link, Unlink and Restore forms (07) |
 | `linkok~github~email~reqId`, `linkno~…` | An admin approving or declining a `/link` request. Decisions are stored in property `linkdecisions` so a second click says it was already decided; entries older than 30 days are pruned |
 
 Quirk: this file only uses `postUrl(url, body, headers, false)`, because `invokeurl` stopped saving in this file in the strict editor. Line 260 holds the Marketplace incoming-webhook URL placeholder.
@@ -554,6 +580,8 @@ Files and routes a bug. Main steps and variables:
 - **Remembers** the ticket with `/tickets/add`.
 - **Questions:** if the AI returned questions (`qText`), status Draft, `pending = "triage"`, card with **Answer** / **Route it anyway**.
 - **Decide:** `lowConfidence` when the first candidate's `pct` is below `minConfidence`. Then the lead gets "Who should own this?", else the developer gets "New bug for you". Nobody linked: "Needs an owner".
+- **Left the org:** before sending the card, checks the chosen developer is still an active member (Users API). If Cliq clearly says no, moves to the next candidate (up to 3 tries).
+- **Stats:** writes the first `stats` record: who it went to first and how (direct, lead, or owner).
 - **Blocker alert** to the lead when a Blocker goes straight to a developer.
 - **Report as bug:** posts "📌 Tracked as CANTEEN-7" as a reply under the original message.
 
@@ -571,13 +599,15 @@ Every ticket card button. Keys look like `<op>-<recordId>`:
 | `attach` | Reporter | Opens the screenshot window (property `attach`, 30 minutes) |
 | `assignto-<record>-<n>` | Lead or admins | Assigns to candidate n from a "Who should own this?" card |
 
-Every op checks the current status first (the double-click guards) and refuses on Merged tickets.
+Every op checks the current status first (the double-click guards) and refuses on Merged tickets. Assign to, Accept, Not mine, Mark fixed and Close also update the ticket's `stats` record.
 
 #### 07 `conduitformsubmit` (form function)
 One handler for several forms, told apart by the form's name:
 - `settings`: admins, `routing.remindhours`, `routing.minconfidence` (saved as text), indexer URL and secret.
 - `linkdev`, `unlinkdev`: change `people`.
 - `teamleads`: change each project's `teamlead`.
+- `membersadd`, `membersremove`: change a project's `members` (org-member check on add).
+- `restoredev`: bring back someone who was marked as having left, if they're active again: their GitHub links and project memberships.
 - `ticketnote`: the text behind Won't fix, Forward, Need info and Answer. An answer re-runs `/route` with the extra details and decides again.
 
 All emails go through the org-membership check.
@@ -591,7 +621,7 @@ The "Already reported?" card:
 Widget buttons: **Report a bug** opens the bug form; **Open in Flux** (`open-<id>`) sends that ticket's card to the clicker, with the buttons and slides for their role (developer, lead, or reporter).
 
 #### 10 `/repo` (command)
-Admins only. The first person to run it becomes admin and registers the org with `/register` (line 86 holds the register key placeholder). Then it checks the indexer's health and shows the Overview and Repositories tables (with "Indexed (N chunks) · Auto, updated X ago"), plus the buttons for 01.
+Admins only. The first person to run it becomes admin and registers the org with `/register` (line 86 holds the register key placeholder). Then it checks the indexer's health and shows the Overview and Repositories tables (with "Indexed (N chunks) · Auto, updated X ago"), plus the buttons for 01: Add repo, Edit repo, Remove repo, Teams, Settings and Reminders.
 
 #### 11 `/bug` (command)
 Shows the bug form. With one project the project field can be left blank.
@@ -607,6 +637,13 @@ Prefills the bug form from a chat message: the title is the first sentence (≤ 
 
 #### 14, 15 My tickets widget
 14 decides the tabs: **Overview** and **Needs an owner** for leads and admins; **Assigned to me** and **Reported by me** for everyone. 15 draws each tab: counts, a status bar chart, a severity doughnut, team workload, and ticket lists with **Open in Flux**. A ticket's age comes from its `BUG-yyMMddHHmmss` ID (old tickets) or the record's `created_time`.
+
+#### 22, 23 Conduit stats widget
+22 returns the period tabs (`p7`, `p30`, `p90`, `pall`). 23 draws the view:
+1. Works out the viewer: admin (everything) or team lead (only projects where they are `teamlead`). Anyone else sees one line.
+2. Runs the **left-the-org check**: up to 8 linked emails per opening, each once a day, through the Users API. A miss is remembered in `leftcheck.strikes`; a second miss on a later day moves the person to `peopleleft`, removes them from members and tells the admins. A failed API call warns the admins once and changes nothing.
+3. Reads every ticket (all statuses, page by page) and its `stats` record.
+4. Counts per period: outcomes, right first time (and the period before), lead agreement, median times by severity, per-project numbers and per-member numbers.
 
 #### 16 `conduitdigest` (scheduler)
 Daily at 9:30 Asia/Kolkata. For each team lead: open tickets, need an owner, waiting for the reporter, fixed awaiting confirmation, not accepted for over a day. No message if nothing is open.
@@ -624,7 +661,7 @@ Called by the indexer with `{"action":"tick"}`. Reads Open and Needs info ticket
 "Due" means `now - changedat ≥ remindHours` (meta field 6).
 
 #### 19 `/sweep`, 20 `conduitsweepform`, 21 `conduitsweepaction`
-19 counts what exists (tickets, repositories, links, other admins) and shows a checkbox form with only non-empty items. 20 validates the choice (repositories only together with tickets, when tickets exist) and shows a summary with **Sweep now** behind a confirm dialog. 21 deletes. Each card carries a one-time id, recorded in property `lastsweep`, so it runs once. Tickets are deleted 100 at a time for up to 20 rounds, and the indexer's code index and ticket memory are cleared too. The ID counters are never reset.
+19 counts what exists (tickets, repositories, links, other admins) and shows a checkbox form with only non-empty items. 20 validates the choice (repositories only together with tickets, when tickets exist) and shows a summary with **Sweep now** behind a confirm dialog. 21 deletes. Each card carries a one-time id, recorded in property `lastsweep`, so it runs once. Tickets are deleted 100 at a time for up to 20 rounds, and the indexer's code index and ticket memory are cleared too. Sweeping developer links also clears `peopleleft` and `leftcheck`. The ID counters are never reset.
 
 ---
 
@@ -642,6 +679,7 @@ erDiagram
         text assignee "email or unassigned"
         text meta "comma-separated fields"
         text details "990 characters: description + sections"
+        text stats "JSON: first recipient, moves, times"
     }
     conduitroutes {
         text ticketrec "id of the ticket record"
@@ -668,6 +706,21 @@ erDiagram
 
 **`conduittickets.details`** is the description followed by sections that each start with `\n\n*Header:*`: `*AI note:*`, `*Likely files:*`, `*Routing notes:*`, `*Reporter added:*`, `*Also reported by:*`, `*Screenshots:*`. Cards are built by parsing these sections.
 
+**`conduittickets.stats`** is a small JSON record for the Stats widget. Every value is text:
+
+| Key | Meaning |
+|---|---|
+| `f` | Who the bug went to first: an email, or `lead` |
+| `v` | How: `direct`, `lead` (low confidence) or `owner` (nobody linked) |
+| `pk` | On lead-routed bugs, what the lead did: `top` (assigned the top suggestion), `other`, `self` |
+| `nm`, `fw`, `rm` | How many times it moved by Not mine, Forward and reminder |
+| `d` | Who passed it on (comma list) |
+| `a`, `by` | When it was first accepted, and by whom |
+| `x`, `fx` | When it was marked fixed, and by whom |
+| `e`, `end` | When it ended, and how: `closed` or `wontfix` |
+
+Each write is a separate, failure-safe update, so a missing `stats` field never blocks a status change.
+
 **`conduitroutes.candidates`** is a JSON list, best first:
 ```json
 [{"cliq":"adesh@acme.com","name":"Adesh","key":"Adshushh","pct":78,"share":78,"where":{"percent":90,"reason":"..."}},
@@ -681,8 +734,10 @@ Properties are small key-value settings stored with the extension (one copy per 
 
 | Property | Holds |
 |---|---|
-| `services` | project → `{owner, repo, token, namespace, teamlead, branch}` |
+| `services` | project → `{owner, repo, token, namespace, teamlead, branch, members}` (`members` is a comma list of emails) |
 | `people` | GitHub name or commit email → Cliq email |
+| `peopleleft` | GitHub name → `{email, projects, when}` for people who left the org |
+| `leftcheck` | `{day, done, strikes, warned}`: progress of the daily left-the-org check |
 | `admins` | Comma list of admin emails |
 | `indexer` | `{url, secret}`: where the indexer is and the org's secret |
 | `routing` | `{remindhours, minconfidence}` |
@@ -972,7 +1027,7 @@ sequenceDiagram
     actor L as Team lead
 
     Note over I: Turning reminders on: 01 sends the org's<br/>incoming-webhook URL + token to /reminders/connect,<br/>stored encrypted in __registry
-    CR->>I: GET /tick (X-Conduit-Secret), every 30 min
+    CR->>I: GET /tick (X-Conduit-Secret), every 5 min
     I->>PC: Load orgs with reminders on
     loop each org
         I->>H: POST action=tick, with zapikey=token
@@ -987,7 +1042,7 @@ sequenceDiagram
     end
 ```
 
-- There are two timers: the **Catalyst cron** (every 30 minutes, also keeps the service awake) and an **in-process ticker** in the indexer (every `TICK_MINUTES`, default 10, while the service is awake). Both call `ping_orgs()`.
+- There are two timers: the **Catalyst cron** (every 5 minutes, also keeps the service awake) and an **in-process ticker** in the indexer (every `TICK_MINUTES`, default 10, while the service is awake). Both call `ping_orgs()`.
 - Only orgs that turned reminders on are in the registry.
 - A ticket is due when `now − changedat` ≥ its reminder hours. Every action (accept, forward, …) resets `changedat` and `reminders`.
 
@@ -1064,7 +1119,7 @@ sequenceDiagram
 | Catalyst service | Used for |
 |---|---|
 | **AppSail** | Hosts the indexer: a managed platform for web apps. Stack Python 3.13, started with `python3 app.py`, development environment at `https://conduit-indexer-10137053285.development.catalystappsail.com` |
-| **Cron** | `conduittick`, every 30 minutes, `GET /tick` with `X-Conduit-Secret` |
+| **Cron** | `conduittick`, every 5 minutes, `GET /tick` with `X-Conduit-Secret`. Also keeps the development-environment indexer from sleeping |
 | **QuickML** | Hosted LLM (GLM-4.7-Flash) for triage, called with a Zoho OAuth token from a Self Client refresh token |
 | **Environment variables** | All secrets (see [section 9](#environment-variables-set-in-the-catalyst-console)) |
 | **CLI** (`zcatalyst-cli`) | `catalyst deploy appsail` from GitHub Actions, with a token from `catalyst token:generate` and numeric project and org IDs |
@@ -1126,6 +1181,8 @@ An error inside an `if … else if …` chain is reported at the chain's first l
 - The AI can be wrong; that's why there's a confidence check, routing notes, Not mine and the lead.
 - Blame shows who *last changed* a line, not who designed it. CODEOWNERS helps with that, and the age factor makes long-untouched code count less.
 - Flux cards fail in the sandbox because of the bot name.
+- Schedulers can't read extension settings, so the left-the-org check runs when an admin or lead opens Conduit stats. If nobody opens it, nobody is checked (05 still skips leavers when assigning).
+- Stats start with bugs filed after the widget was added; older tickets have no `stats` record.
 
 ---
 
@@ -1250,7 +1307,7 @@ Adds the developer to `declined` and sends the ticket to the next candidate, wit
 Past tickets are stored as vectors per project. A new report with similarity ≥ 0.87 to an open ticket asks the reporter to join it or file separately.
 
 **Q: How do reminders work?**
-Catalyst cron calls `/tick` every 30 minutes; the indexer calls each org's incoming webhook handler; that handler reads open tickets and reminds or moves them. Severity sets the wait: Blocker 1 h, High 2 h, Medium the setting, Low twice it.
+Catalyst cron calls `/tick` every 5 minutes (which also keeps the indexer awake); the indexer calls each org's incoming webhook handler; that handler reads open tickets and reminds or moves them. Severity sets the wait: Blocker 1 h, High 2 h, Medium the setting, Low twice it.
 
 **Q: Why are unowned reminders grouped and capped at 3?**
 A lead with seven unowned bugs got seven messages. Now they get one list per check, and each bug at most 3 times, then only the daily digest.
@@ -1260,6 +1317,20 @@ Every button checks the ticket's current state first and replies "You already…
 
 **Q: Why do updates go to Flux and not the channel?**
 To avoid noise in team channels and keep a private trail per person. Report as bug still posts one "Tracked as" reply under the original message.
+
+### Statistics
+
+**Q: How do you measure whether routing works?**
+Every ticket records who Conduit sent it to first. "Routed right first time" is the share of directly routed bugs that this first person accepted with no Not mine, Forward or reminder move. The widget compares it with the previous period, so you can see whether routing improves.
+
+**Q: Why can team leads not see routing accuracy?**
+It's a measure of Conduit, not of the team, so it's for admins who tune it (for example the minimum confidence). Leads see the numbers they can act on: speed, open bugs and their members' work.
+
+**Q: How do you know who is on a team?**
+Admins add members per project in `/repo → Teams`. Members only decide whose numbers a lead sees; routing still follows the code.
+
+**Q: How does Conduit notice someone left the company?**
+Once a day it asks Cliq's Users API whether each linked developer is still an active member. Only a clean answer counts, and only two misses on different days unlink someone. Admins are told and can restore them.
 
 ### Multi-org and security
 
@@ -1300,7 +1371,7 @@ The Deluge source lives in `handlers/`, numbered to match the component table in
 | `functions/` | 01–09, 20, 21 |
 | `commands/` | 10 `/repo`, 11 `/bug`, 12 `/link`, 19 `/sweep` |
 | `message-actions/` | 13 Report as bug |
-| `widgets/` | 14, 15 My tickets |
+| `widgets/` | 14, 15 My tickets; 22, 23 Conduit stats |
 | `schedulers/` | 16 `conduitdigest` |
 | `bot/` | 17 Flux |
 | `incoming-webhook/` | 18 |

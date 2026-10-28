@@ -278,7 +278,7 @@ buttons = List();
 buttons.add({"label":"Add repo","type":"+","key":"create","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 buttons.add({"label":"Edit repo","type":"+","key":"edit","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 buttons.add({"label":"Remove repo","type":"-","key":"delete","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
-buttons.add({"label":"Team leads","type":"+","key":"teamleads","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+buttons.add({"label":"Teams","type":"+","key":"teams","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 buttons.add({"label":"Settings","type":"+","key":"settings","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
 if(indexerReady)
 {

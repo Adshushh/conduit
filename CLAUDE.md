@@ -28,7 +28,7 @@ Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bu
 4. **Auto re-index on push** (`repos.py`): `/index` stores the repo, branch and token encrypted in Pinecone namespace `__repos` (key = sha256(tenant:namespace)[:24]) and creates a GitHub push webhook to `/github/<key>` (token needs **Webhooks: Read and write**; without it the reply's `auto_update` is off with a reason and nothing else changes). Pushes are signature-checked, other branches ignored, and collected until no push came for `REINDEX_DELAY` (120 s); then only added/modified/removed files are re-indexed (chunk ids start with sha1(path)[:12], so a file's chunks are found by prefix). Force pushes, 20+ commits or 300+ files rebuild in full. **Two slots per project:** `<ns>` and `<ns>--b`; `/route` searches the active one, a full build goes into the other and switches when done, so the index is never empty. Project names may not end in `--b`. Optional env: `CONDUIT_PUBLIC_URL`, `REINDEX_DELAY`. Waiting pushes live in memory, so a restart during the 2-minute wait drops that update until the next push.
    Full indexing streams the GitHub archive to a temporary file and reads it one file at a time, uploading every 500 chunks (`UPLOAD_EVERY`), so memory stays flat on big repos; `/status` shows "N chunks uploaded so far" while it runs.
 5. **AI triage:** Catalyst QuickML (GLM-4.7-Flash) first, Groq `openai/gpt-oss-120b` as the fallback. Timeouts are 12 s and 10 s at most. `/route` has an overall budget (`ROUTE_BUDGET`, 20 s): search first, then the AI only gets the time left minus 6 s kept for blame (skipped below 4 s, fallback skipped too when QuickML used the time), then blame gets the rest (at least 3 s, at most 12). Skips show as routing notes; routing falls back to search order.
-6. **Catalyst cron** `conduittick` (every 30 min) calls `GET /tick` with header `X-Conduit-Secret`. That pings each org's extension Incoming Webhook Handler, which sends the reminders.
+6. **Catalyst cron** `conduittick` (every 5 min, which also keeps the indexer awake) calls `GET /tick` with header `X-Conduit-Secret`. That pings each org's extension Incoming Webhook Handler, which sends the reminders.
 
 ### Multi-org
 - On first `/repo`, an org calls `POST /register` with header `X-Conduit-Register` (= `CONDUIT_REGISTER_KEY`). It gets back a per-org secret `cdt_<tenant>_<hmac>`, which is saved in the extension property `indexer`.
@@ -61,13 +61,13 @@ Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bun
 
 | File | Component | Type |
 |---|---|---|
-| 01 | `conduitrepomenu` | Button function: every button on the `/repo` card (Add repo, Re-index, Remove, Team leads, Settings, Reminders, Developers, link approvals) |
+| 01 | `conduitrepomenu` | Button function: every button on the `/repo` card (Add repo, Edit repo, Remove, Teams with Team leads and Add/Remove members, Settings, Reminders, Developers with Restore, link approvals) |
 | 02 | `conduitrepoadd` | Form function: Add repository |
 | 03 | `conduitreporeindex` | Form function: Re-index (project dropdown and optional branch) |
 | 04 | `conduitreporemove` | Form function: Remove repository |
 | 05 | `conduitbugsubmit` | Form function: files and routes a bug |
 | 06 | `conduitticketaction` | Button function: ticket card buttons |
-| 07 | `conduitformsubmit` | Form function, one handler for several forms told apart by form name: `settings`, `linkdev`, `unlinkdev`, `teamleads`, `ticketnote` |
+| 07 | `conduitformsubmit` | Form function, one handler for several forms told apart by form name: `settings`, `linkdev`, `unlinkdev`, `teamleads`, `membersadd`, `membersremove`, `restoredev`, `ticketnote` |
 | 08 | `conduitduplicate` | Button function: the "Already reported?" card |
 | 09 | `conduitwidgetaction` | Widget button function |
 | 10 | `/repo` | Command execution handler (admins only) |
@@ -81,11 +81,12 @@ Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bun
 | 19 | `/sweep` | Command: checkbox form of what to delete |
 | 20 | `conduitsweepform` | Form function: validates the choice and returns a "Sweep now" card |
 | 21 | `conduitsweepaction` | Button function: deletes. Each card runs once, using a one-time id in the key, recorded in property `lastsweep` |
+| 22, 23 | Conduit stats widget | Tabs (periods: 7 days, 30 days, 90 days, All time) and view. Admins and team leads only |
 
-- **Databases:** `conduittickets` (ticketid, title, status, assignee, meta, details) and `conduitroutes` (ticketrec, candidates, declined, pending, questions, reminders, changedat).
+- **Databases:** `conduittickets` (ticketid, title, status, assignee, meta, details, **stats**) and `conduitroutes` (ticketrec, candidates, declined, pending, questions, reminders, changedat).
 - **Ticket statuses:** Open, In progress, Needs info, Fixed, Closed, Won't fix, Draft, Merged.
 - **Connections:** `conduitcliq` (ZohoCliq.Webhooks.CREATE, **ZohoCliq.Users.READ**), `conduitdata` (StorageData.ALL, Webhooks.CREATE), `conduitmsg` (Messages.UPDATE, Messages.READ).
-- **Extension properties:** `services` (project → {owner, repo, token, namespace, teamlead, branch}), `people` (GitHub name or commit email → Cliq email), `admins` (comma list), `indexer` ({url, secret}), `routing`, `autoremind`, `lastsweep`.
+- **Extension properties:** `services` (project → {owner, repo, token, namespace, teamlead, branch, members}), `people` (GitHub name or commit email → Cliq email), `peopleleft` (GitHub name → {email, projects, when}), `leftcheck` ({day, done, strikes, warned}), `admins` (comma list), `indexer` ({url, secret}), `routing`, `autoremind`, `lastsweep`, `counters`, `attach`, `linkdecisions`.
 
 ### Placeholders to fill when pasting
 - `01` line 260: `endpoint = "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=PASTE_APP_KEY";` — the Marketplace incoming-webhook app key. Redacted in git; fill it in when pasting.
@@ -113,6 +114,10 @@ Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bun
 - **Ticket updates go to the reporter's Flux chat** (`originChat = "dm"`), never back into the channel the bug was filed from.
 - **Non-admin `/link name`** sends Approve/Decline cards to every admin in Flux.
 - **`/sweep`** offers only non-empty items. Repositories can be swept only together with Tickets when tickets exist. Confirmation is the Cliq confirm dialog on "Sweep now".
+- **Teams and members:** `/repo → Teams` shows each project's lead and members, with Team leads, Add members (people picker, org-member check) and Remove members (checkboxes `mem_01`…, mapped through a hidden `memberkeys` field). `services[p].members` is a comma list of emails. Members only decide what team leads see in the Stats widget; routing ignores them.
+- **Stats record** (`conduittickets.stats`, JSON text, all values text): `f` first recipient (email or `lead`), `v` direct / lead (low confidence) / owner (nobody linked), `pk` the lead's choice (top, other, self), `nm` / `fw` / `rm` Not mine, Forward and reminder moves, `d` who passed it on, `a` + `by` accepted, `x` + `fx` fixed, `e` + `end` closed or wontfix. Written as a separate, failure-safe `updateRecord` in 05/06/07/08 (first routing), 06 (assign to, accept, Not mine, fixed, close), 07 (forward, won't fix) and 18 (reminder move), so a missing field never blocks a status change. Tickets from before have none.
+- **Stats widget (22, 23):** tabs are periods; each shows Routing (admins only: right first time = direct, accepted by the first person with no moves, out of direct tickets that are not still waiting, compared with the previous period; lead agreed = `pk` top), Speed (median accept/fix/close from filing, by severity; Blockers accepted within 1 hour), Projects (filed, open now, duplicates, hand-offs; accuracy for admins) and People per project members (assigned now, accepted, fixed, passed on), plus "Not in a project" for admins. Team leads see only the projects they lead and only those projects' tickets.
+- **People who left:** schedulers cannot read settings, so the check runs in the Stats view (23): up to 8 linked emails per opening, each once a day (`leftcheck.done`), through the Users API. Only a 200 answer counts; a failure warns the admins once. Two misses on different days move the person's GitHub names from `people` to `peopleleft` and remove them from project members, and admins get a Flux note. `/link` and the Developers card show "Left the org" with Restore (07 `restoredev`, re-checks they are active). 05 also skips a chosen developer who is no longer active (up to 3 tries) before sending the card. `/sweep` of links clears `peopleleft` and `leftcheck`.
 - "Only visible to you" cards can't be edited or have their buttons removed. Make their buttons idempotent or state-aware.
 
 ## Deluge editor quirks in this account (strict editor)

@@ -587,6 +587,296 @@ else if(formName == "teamleads")
 	}
 	return {"text":"Bugs nobody owns yet go to these team leads.","card":{"title":"Team leads saved","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
 }
+else if(formName == "membersadd" || formName == "membersremove")
+{
+	if(!isAdmin)
+	{
+		return {"type":"form_error","text":"Only a Conduit admin can change project members."};
+	}
+	services = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("services");
+		if(p != null && p.get("services") != null)
+		{
+			services = p.get("services").toMap();
+		}
+	}
+	catch (err)
+	{
+		services = Map();
+	}
+	if(formName == "membersremove")
+	{
+		chosenText = ifnull(values.get("members"),"").toString();
+		keyMap = Map();
+		try
+		{
+			keyMap = ifnull(values.get("memberkeys"),"").toString().toMap();
+		}
+		catch (err)
+		{
+			keyMap = Map();
+		}
+		removedRows = List();
+		for each removeId in keyMap.keys()
+		{
+			// ids are mem_01 to mem_40, so one can never be part of another
+			if(chosenText.contains(removeId))
+			{
+				removePair = keyMap.get(removeId).toString();
+				removeProject = removePair.getPrefix("|");
+				removeEmail = removePair.getSuffix("|");
+				removeSvc = services.get(removeProject);
+				if(removeSvc != null)
+				{
+					keptMembers = List();
+					oldMembersList = ifnull(removeSvc.get("members"),"").toString().toList(",");
+					for each oldMember in oldMembersList
+					{
+						if(oldMember.trim() != "" && oldMember.trim() != removeEmail)
+						{
+							keptMembers.add(oldMember.trim());
+						}
+					}
+					removeSvc.put("members",keptMembers.toString(","));
+					services.put(removeProject,removeSvc);
+					removedRows.add({"Project":removeProject,"Removed":removeEmail});
+				}
+			}
+		}
+		if(removedRows.size() == 0)
+		{
+			return {"type":"form_error","text":"Choose at least one member to remove."};
+		}
+		zoho.cliq.extension.setProperties({"services":services.toString()});
+		return {"text":"Their tickets stay as they are. Team leads no longer see their numbers for these projects.","card":{"title":"Members removed","theme":"modern-inline"},"slides":{{"type":"table","data":{"headers":{"Project","Removed"},"rows":removedRows}}}};
+	}
+	addProject = values.get("servicename").get("value").toString();
+	addSvc = services.get(addProject);
+	if(addSvc == null)
+	{
+		return {"type":"form_error","text":"That project no longer exists."};
+	}
+	picked = values.get("addmembers");
+	pickList = List();
+	if(picked != null && picked.toString().startsWith("["))
+	{
+		pickList = picked.toString().toJSONList();
+	}
+	else if(picked != null && picked.toString() != "")
+	{
+		pickList.add(picked.toString());
+	}
+	memberNow = List();
+	oldMembersList = ifnull(addSvc.get("members"),"").toString().toList(",");
+	for each oldMember in oldMembersList
+	{
+		if(oldMember.trim() != "")
+		{
+			memberNow.add(oldMember.trim());
+		}
+	}
+	addedRows = List();
+	for each pk in pickList
+	{
+		pkText = pk.toString().trim();
+		email = "";
+		if(pkText.startsWith("{"))
+		{
+			pm = pkText.toMap();
+			for each k in {"email","email_id","emailid","mail"}
+			{
+				if(email == "" && pm.get(k) != null)
+				{
+					email = pm.get(k).toString();
+				}
+			}
+		}
+		else if(pkText.contains("@"))
+		{
+			email = pkText;
+		}
+		email = email.trim().toLowerCase();
+		if(email.contains("@") && !memberNow.contains(email))
+		{
+			// Only people in this org can be added, so check the email with Cliq first.
+			memberReached = false;
+			memberEmail = email;
+			memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(memberEmail);
+			memberResp = invokeurl
+			[
+				url :memberUrl
+				type :GET
+				connection:"conduitcliq"
+				detailed:true
+			];
+			memberCode = memberResp.get("responseCode").toString();
+			if(memberCode != "200")
+			{
+				return {"type":"form_error","text":"Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection."};
+			}
+			memberList = List();
+			try
+			{
+				memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
+			}
+			catch (err)
+			{
+				memberList = List();
+			}
+			for each memberItem in memberList
+			{
+				memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
+				if(memberFound == memberEmail)
+				{
+					memberReached = true;
+				}
+			}
+			if(!memberReached)
+			{
+				return {"type":"form_error","text":email + " isn't a member of this organization."};
+			}
+			memberNow.add(email);
+			addedRows.add({"Added":email});
+		}
+	}
+	if(addedRows.size() == 0)
+	{
+		return {"type":"form_error","text":"Everyone you picked is already a member of " + addProject + "."};
+	}
+	addSvc.put("members",memberNow.toString(","));
+	services.put(addProject,addSvc);
+	zoho.cliq.extension.setProperties({"services":services.toString()});
+	addedRows.add({"Members now":memberNow.size().toString()});
+	return {"text":"The " + addProject + " team lead now sees their numbers in the Stats widget.","card":{"title":"Members added to " + addProject,"theme":"modern-inline"},"slides":{{"type":"label","data":addedRows}}};
+}
+else if(formName == "restoredev")
+{
+	if(!isAdmin)
+	{
+		return {"type":"form_error","text":"Only a Conduit admin can restore developers."};
+	}
+	restoreGh = values.get("github").get("value").toString();
+	people = Map();
+	peopleLeft = Map();
+	services = Map();
+	try
+	{
+		p = zoho.cliq.extension.getProperties("people");
+		if(p != null && p.get("people") != null)
+		{
+			people = p.get("people").toMap();
+		}
+		p = zoho.cliq.extension.getProperties("peopleleft");
+		if(p != null && p.get("peopleleft") != null)
+		{
+			peopleLeft = p.get("peopleleft").toMap();
+		}
+		p = zoho.cliq.extension.getProperties("services");
+		if(p != null && p.get("services") != null)
+		{
+			services = p.get("services").toMap();
+		}
+	}
+	catch (err)
+	{
+		return {"type":"form_error","text":"Couldn't read the developer list. Try again."};
+	}
+	if(peopleLeft.get(restoreGh) == null)
+	{
+		return {"type":"form_error","text":"That developer was already restored."};
+	}
+	leftEntry = peopleLeft.get(restoreGh).toString().toMap();
+	restoreEmail = ifnull(leftEntry.get("email"),"").toString().toLowerCase();
+	// Restore only someone who is an active member again.
+	memberReached = false;
+	memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(restoreEmail);
+	memberResp = invokeurl
+	[
+		url :memberUrl
+		type :GET
+		connection:"conduitcliq"
+		detailed:true
+	];
+	memberCode = memberResp.get("responseCode").toString();
+	if(memberCode != "200")
+	{
+		return {"type":"form_error","text":"Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection."};
+	}
+	memberList = List();
+	try
+	{
+		memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
+	}
+	catch (err)
+	{
+		memberList = List();
+	}
+	for each memberItem in memberList
+	{
+		memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
+		if(memberFound == restoreEmail)
+		{
+			memberReached = true;
+		}
+	}
+	if(!memberReached)
+	{
+		return {"type":"form_error","text":restoreEmail + " is still not an active member of this organization."};
+	}
+	// Bring back every GitHub link of this person, and their project memberships.
+	restoredNames = List();
+	restoredProjects = List();
+	leftKeys = List();
+	for each leftGh in peopleLeft.keys()
+	{
+		leftKeys.add(leftGh);
+	}
+	for each leftGh in leftKeys
+	{
+		leftItem = peopleLeft.get(leftGh).toString().toMap();
+		if(ifnull(leftItem.get("email"),"").toString().toLowerCase() == restoreEmail)
+		{
+			people.put(leftGh,restoreEmail);
+			restoredNames.add(leftGh);
+			leftProjects = ifnull(leftItem.get("projects"),"").toString().toList(",");
+			for each leftProject in leftProjects
+			{
+				if(leftProject.trim() != "" && !restoredProjects.contains(leftProject.trim()))
+				{
+					restoredProjects.add(leftProject.trim());
+				}
+			}
+			peopleLeft.remove(leftGh);
+		}
+	}
+	for each restoreProject in restoredProjects
+	{
+		restoreSvc = services.get(restoreProject);
+		if(restoreSvc != null)
+		{
+			restoreMembers = ifnull(restoreSvc.get("members"),"").toString().toList(",");
+			if(!restoreMembers.contains(restoreEmail))
+			{
+				restoreMembers.add(restoreEmail);
+				restoreSvc.put("members",restoreMembers.toString(","));
+				services.put(restoreProject,restoreSvc);
+			}
+		}
+	}
+	zoho.cliq.extension.setProperties({"people":people.toString(),"peopleleft":peopleLeft.toString(),"services":services.toString()});
+	restoreRows = List();
+	restoreRows.add({"Cliq user":restoreEmail});
+	restoreRows.add({"GitHub":restoredNames.toString(", ")});
+	projectsText = "None";
+	if(restoredProjects.size() > 0)
+	{
+		projectsText = restoredProjects.toString(", ");
+	}
+	restoreRows.add({"Member of":projectsText});
+	return {"text":"New bugs in their code can reach them again.","card":{"title":"Developer restored","theme":"modern-inline"},"slides":{{"type":"label","data":restoreRows}}};
+}
 else if(formName == "unlinkdev")
 {
 	if(!isAdmin)
@@ -642,6 +932,20 @@ else if(formName == "ticketnote")
 	assignee = ifnull(ticket.get("assignee"),"unassigned");
 	tTitle = ticket.get("title");
 	tDetails = ifnull(ticket.get("details"),"");
+	// Stats widget record: who it went to first, hand-offs, and when it was accepted, fixed and closed.
+	stMap = Map();
+	try
+	{
+		stText = ifnull(ticket.get("stats"),"").toString();
+		if(stText.startsWith("{"))
+		{
+			stMap = stText.toMap();
+		}
+	}
+	catch (err)
+	{
+		stMap = Map();
+	}
 	// meta: severity, project, chat, reporter, escalate to, reminder hours, followers
 	meta = ticket.get("meta").toList();
 	tSeverity = meta.get(0);
@@ -953,6 +1257,16 @@ else if(formName == "ticketnote")
 	if(op == "wontfix")
 	{
 		zoho.cliq.updateRecord(dbName,recordId,{"status":"Won't fix"});
+		stMap.put("e",nowMs.toString());
+		stMap.put("end","wontfix");
+		try
+		{
+			zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()});
+		}
+		catch (err)
+		{
+			info "stats not saved";
+		}
 		outcome = "🚫 " + label + " closed as won't fix by " + myName + ".\n*Reason:* " + note;
 		if(followers != "")
 		{
@@ -1155,6 +1469,20 @@ else if(formName == "ticketnote")
 			return {"type":"form_error","text":newAssignee + " isn't a member of this organization, or Flux can't reach them.","inputs":{"email":"Not reachable through Flux"}};
 		}
 		zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":newAssignee});
+		stMap.put("fw",(ifnull(stMap.get("fw"),"0").toString().toLong() + 1).toString());
+		// A lead forwarding a bug Conduit left to them counts as the lead choosing someone else.
+		if(ifnull(stMap.get("f"),"").toString() == "lead" && ifnull(stMap.get("pk"),"").toString() == "" && assignee == "unassigned")
+		{
+			stMap.put("pk","other");
+		}
+		try
+		{
+			zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()});
+		}
+		catch (err)
+		{
+			info "stats not saved";
+		}
 		if(routeId != "")
 		{
 			zoho.cliq.updateRecord(routeDb,routeId,{"pending":"","reminders":0,"changedat":nowMs});
@@ -2024,6 +2352,30 @@ else if(formName == "ticketnote")
 					adminsDelivered = false;
 				}
 				routeOutcome = routeOutcome + "No linked developer is available for this bug, so it went to " + escalateName + ".";
+			}
+			// Stats widget: who the bug went to first.
+			stFirst = Map();
+			if(newAssignee != "")
+			{
+				stFirst.put("f",newAssignee);
+				stFirst.put("v","direct");
+			}
+			else
+			{
+				stFirst.put("f","lead");
+				stFirst.put("v","owner");
+				if(lowConfidence)
+				{
+					stFirst.put("v","lead");
+				}
+			}
+			try
+			{
+				zoho.cliq.updateRecord(dbName,recordId,{"stats":stFirst.toString()});
+			}
+			catch (err)
+			{
+				info "stats not saved";
 			}
 			if(routeId != "")
 			{

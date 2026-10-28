@@ -824,6 +824,30 @@ if(op == "dupnew")
 			info "could not reach " + escalateName;
 		}
 	}
+	// Stats widget: who the bug went to first.
+	stFirst = Map();
+	if(newAssignee != "")
+	{
+		stFirst.put("f",newAssignee);
+		stFirst.put("v","direct");
+	}
+	else
+	{
+		stFirst.put("f","lead");
+		stFirst.put("v","owner");
+		if(lowConfidence)
+		{
+			stFirst.put("v","lead");
+		}
+	}
+	try
+	{
+		zoho.cliq.updateRecord(dbName,recordId,{"stats":stFirst.toString()});
+	}
+	catch (err)
+	{
+		info "stats not saved";
+	}
 	if(routeId != "")
 	{
 		zoho.cliq.updateRecord(routeDb,routeId,{"declined":declined,"pending":"","reminders":0,"changedat":nowMs});

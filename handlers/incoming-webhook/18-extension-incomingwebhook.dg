@@ -697,6 +697,22 @@ for each wanted in statusList
 							{
 								zoho.cliq.updateRecord(routeDb,routeId,{"declined":declined,"pending":"","reminders":0,"changedat":nowMs},"conduitdata");
 							}
+							// Stats widget: count the move.
+							try
+							{
+								stMap = Map();
+								stText = ifnull(t.get("stats"),"").toString();
+								if(stText.startsWith("{"))
+								{
+									stMap = stText.toMap();
+								}
+								stMap.put("rm",(ifnull(stMap.get("rm"),"0").toString().toLong() + 1).toString());
+								zoho.cliq.updateRecord(dbName,recordId,{"stats":stMap.toString()},"conduitdata");
+							}
+							catch (err)
+							{
+								info "stats not saved";
+							}
 							movedMsg = {"text":"⏳ " + label + " has been passed to another developer so it gets picked up sooner."};
 							sent = true;
 							try
