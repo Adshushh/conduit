@@ -1,33 +1,39 @@
-// Stats widget: the view. Admins see every project, team leads only their own and never routing accuracy.
+// conduitstats: the period buttons on the Conduit stats card in Flux. Each click redraws the card.
+// Admins see every project; team leads only their own and never routing accuracy.
 dbName = "conduittickets";
 botName = "flux";
 me = user.get("email").toLowerCase();
 nowMs = zoho.currenttime.toLong();
 today = zoho.currentdate.toString("yyyy-MM-dd");
-tab = "p7";
-if(target != null && target.containKey("id"))
+// Button keys look like stats-p30.
+tab = "p30";
+statsKey = ifnull(arguments.get("key"),"").toString();
+if(statsKey.startsWith("stats-"))
 {
-	tab = target.get("id").toString();
+	tab = statsKey.getSuffix("stats-");
 }
 periodDays = 7;
 periodName = "the last 7 days";
+periodLabel = "7 days";
 if(tab == "p30")
 {
 	periodDays = 30;
 	periodName = "the last 30 days";
+	periodLabel = "30 days";
 }
 if(tab == "p90")
 {
 	periodDays = 90;
 	periodName = "the last 90 days";
+	periodLabel = "90 days";
 }
 if(tab == "pall")
 {
 	periodDays = 0;
 	periodName = "all time";
+	periodLabel = "All time";
 }
 periodMs = periodDays * 86400000;
-header = {"title":"Conduit stats","navigation":"new"};
 
 admins = "";
 services = Map();
@@ -78,7 +84,7 @@ for each svcName in services.keys()
 }
 if(!isAdmin && leadProjects.size() == 0)
 {
-	return {"type":"applet","data_type":"sections","sections":{{"id":"none","elements":{{"type":"text","text":"Statistics are for admins and team leads."}}}},"header":header};
+	return {"text":"Statistics are for admins and team leads."};
 }
 
 // Once a day, check that linked developers still belong to the organization.
@@ -565,9 +571,31 @@ for each t in tickets
 	}
 }
 
-// Helpers for the tables
-sections = List();
-sectionNo = 0;
+// The card: period buttons, then one slide per section.
+periodButtons = List();
+for each periodItem in {"p7","p30","p90","pall"}
+{
+	periodText = "7 days";
+	if(periodItem == "p30")
+	{
+		periodText = "30 days";
+	}
+	if(periodItem == "p90")
+	{
+		periodText = "90 days";
+	}
+	if(periodItem == "pall")
+	{
+		periodText = "All time";
+	}
+	periodButton = Map();
+	periodButton.put("label",periodText);
+	periodButton.put("type","+");
+	periodButton.put("key","stats-" + periodItem);
+	periodButton.put("action",{"type":"invoke.function","data":{"name":"conduitstats"}});
+	periodButtons.add(periodButton);
+}
+slides = List();
 scopeText = "All projects";
 if(!isAdmin)
 {
@@ -579,10 +607,10 @@ if(trackedSince > 0)
 	sinceDays = ((nowMs - trackedSince) / 86400000).toLong();
 	sinceText = "Routing and speed count bugs filed since " + zoho.currentdate.subDay(sinceDays).toString("dd MMM yyyy") + ".";
 }
-sections.add({"id":"intro","elements":{{"type":"text","text":scopeText + " · " + periodName + "\n" + sinceText}}});
+cardText = "*" + scopeText + "* · " + periodName + "\n" + sinceText;
 if(leftNotes.size() > 0)
 {
-	sections.add({"id":"left","elements":{{"type":"text","text":"👋 " + leftNotes.toString("\n")}}});
+	cardText = cardText + "\n👋 " + leftNotes.toString("\n");
 }
 
 // Routing: admins only
@@ -615,26 +643,22 @@ if(isAdmin)
 	{
 		agreeText = ((leadTop * 100).toDecimal() / leadPicked).round(0).toLong().toString() + "% (" + leadTop.toString() + " of " + leadPicked.toString() + ")";
 	}
-	routingElements = List();
-	routingElements.add({"type":"title","text":"Routing"});
-	routingElements.add({"type":"fields","data":{{"Routed right first time":accuracyText},{"Lead agreed with Conduit":agreeText}}});
-	outcomeData = List();
+	routingRows = List();
+	routingRows.add({"Routed right first time":accuracyText});
+	routingRows.add({"Lead agreed with Conduit":agreeText});
+	slides.add({"type":"label","title":"Routing","data":routingRows});
+	outcomeRows = List();
 	for each outShow in outcomes.keys()
 	{
 		if(outcomes.get(outShow).toLong() > 0)
 		{
-			outcomeData.add({"label":outShow,"value":outcomes.get(outShow)});
+			outcomeRows.add({"Outcome":outShow,"Bugs":outcomes.get(outShow).toString()});
 		}
 	}
-	if(outcomeData.size() > 0)
+	if(outcomeRows.size() > 0)
 	{
-		routingElements.add({"type":"percentage_chart","styles":{"preview":"doughnut"},"data":outcomeData});
+		slides.add({"type":"table","title":"Outcomes","data":{"headers":{"Outcome","Bugs"},"rows":outcomeRows}});
 	}
-	else
-	{
-		routingElements.add({"type":"text","text":"No routed bugs in this period yet."});
-	}
-	sections.add({"id":"routing","elements":routingElements});
 }
 
 // Speed
@@ -676,14 +700,12 @@ for each sevName in sevOrder
 	}
 	speedRows.add(speedRow);
 }
-speedElements = List();
-speedElements.add({"type":"title","text":"Speed (median from filing)"});
-speedElements.add({"type":"table","headers":{"Severity","Accept","Fix","Close"},"rows":speedRows});
+speedTitle = "Speed (median from filing)";
 if(blockersAccepted > 0)
 {
-	speedElements.add({"type":"text","text":"Blockers accepted within 1 hour: " + blockersFast.toString() + " of " + blockersAccepted.toString()});
+	speedTitle = speedTitle + " · Blockers accepted within 1 hour: " + blockersFast.toString() + " of " + blockersAccepted.toString();
 }
-sections.add({"id":"speed","elements":speedElements});
+slides.add({"type":"table","title":speedTitle,"data":{"headers":{"Severity","Accept","Fix","Close"},"rows":speedRows}});
 
 // Projects
 projectRows = List();
@@ -712,23 +734,19 @@ for each projName in projectNums.keys()
 	}
 	projectRows.add(projectRow);
 }
-projectElements = List();
-projectElements.add({"type":"title","text":"Projects"});
-if(projectRows.size() == 0)
+if(projectRows.size() > 0)
 {
-	projectElements.add({"type":"text","text":"No tickets yet."});
+	if(isAdmin)
+	{
+		slides.add({"type":"table","title":"Projects","data":{"headers":{"Project","Filed","Open now","Duplicates","Hand-offs","Right first time"},"rows":projectRows}});
+	}
+	else
+	{
+		slides.add({"type":"table","title":"Projects","data":{"headers":{"Project","Filed","Open now","Duplicates","Hand-offs"},"rows":projectRows}});
+	}
 }
-else if(isAdmin)
-{
-	projectElements.add({"type":"table","headers":{"Project","Filed","Open now","Duplicates","Hand-offs","Right first time"},"rows":projectRows});
-}
-else
-{
-	projectElements.add({"type":"table","headers":{"Project","Filed","Open now","Duplicates","Hand-offs"},"rows":projectRows});
-}
-sections.add({"id":"projects","elements":projectElements});
 
-// People: members of each project, then (admins only) everyone who is not a member anywhere.
+// People: one table, a row per member of each project, then (admins only) people who are not members anywhere.
 shownProjects = leadProjects;
 if(isAdmin)
 {
@@ -738,7 +756,9 @@ if(isAdmin)
 		shownProjects.add(svcName);
 	}
 }
+peopleRows = List();
 allMembers = List();
+noMembers = List();
 for each memberProject in shownProjects
 {
 	memberSvc = services.get(memberProject);
@@ -747,20 +767,22 @@ for each memberProject in shownProjects
 	{
 		memberEmails = ifnull(memberSvc.get("members"),"").toString().toList(",");
 	}
-	memberRows = List();
+	memberCount = 0;
 	for each memberEmailItem in memberEmails
 	{
 		memberEmail = memberEmailItem.trim().toLowerCase();
 		if(memberEmail != "")
 		{
+			memberCount = memberCount + 1;
 			allMembers.add(memberProject + "|" + memberEmail);
 			pp = personNums.get(memberProject + "|" + memberEmail);
-			personRow = Map();
 			personLabel = memberEmail;
 			if(leftEmails.contains(memberEmail))
 			{
 				personLabel = memberEmail + " (left)";
 			}
+			personRow = Map();
+			personRow.put("Project",memberProject);
 			personRow.put("Person",personLabel);
 			if(pp == null)
 			{
@@ -776,61 +798,44 @@ for each memberProject in shownProjects
 				personRow.put("Fixed",pp.get("fixed").toString());
 				personRow.put("Passed on",pp.get("passed").toString());
 			}
-			memberRows.add(personRow);
+			peopleRows.add(personRow);
 		}
 	}
-	sectionNo = sectionNo + 1;
-	memberElements = List();
-	memberElements.add({"type":"title","text":"People · " + memberProject});
-	if(memberRows.size() == 0)
+	if(memberCount == 0)
 	{
-		memberElements.add({"type":"text","text":"No members yet. An admin can add them in /repo → Teams."});
+		noMembers.add(memberProject);
 	}
-	else
-	{
-		memberElements.add({"type":"table","headers":{"Person","Assigned now","Accepted","Fixed","Passed on"},"rows":memberRows});
-	}
-	sections.add({"id":"people" + sectionNo,"elements":memberElements});
 }
 if(isAdmin)
 {
-	outsiderNums = Map();
 	for each personKey in personNums.keys()
 	{
 		if(!allMembers.contains(personKey))
 		{
-			outsiderMail = personKey.getSuffix("|");
 			pp = personNums.get(personKey);
-			outNum = outsiderNums.get(outsiderMail);
-			if(outNum == null)
+			outsiderMail = personKey.getSuffix("|");
+			outsiderLabel = outsiderMail;
+			if(leftEmails.contains(outsiderMail))
 			{
-				outNum = Map();
-				outNum.put("assigned",0);
-				outNum.put("accepted",0);
-				outNum.put("fixed",0);
-				outNum.put("passed",0);
+				outsiderLabel = outsiderMail + " (left)";
 			}
-			for each onField in {"assigned","accepted","fixed","passed"}
-			{
-				outNum.put(onField,outNum.get(onField).toLong() + pp.get(onField).toLong());
-			}
-			outsiderNums.put(outsiderMail,outNum);
+			outsiderRow = Map();
+			outsiderRow.put("Project",personKey.getPrefix("|") + " (not a member)");
+			outsiderRow.put("Person",outsiderLabel);
+			outsiderRow.put("Assigned now",pp.get("assigned").toString());
+			outsiderRow.put("Accepted",pp.get("accepted").toString());
+			outsiderRow.put("Fixed",pp.get("fixed").toString());
+			outsiderRow.put("Passed on",pp.get("passed").toString());
+			peopleRows.add(outsiderRow);
 		}
-	}
-	if(outsiderNums.size() > 0)
-	{
-		outsiderRows = List();
-		for each outsiderEmail in outsiderNums.keys()
-		{
-			outRow = outsiderNums.get(outsiderEmail);
-			outsiderLabel = outsiderEmail;
-			if(leftEmails.contains(outsiderEmail))
-			{
-				outsiderLabel = outsiderEmail + " (left)";
-			}
-			outsiderRows.add({"Person":outsiderLabel,"Assigned now":outRow.get("assigned").toString(),"Accepted":outRow.get("accepted").toString(),"Fixed":outRow.get("fixed").toString(),"Passed on":outRow.get("passed").toString()});
-		}
-		sections.add({"id":"outsiders","elements":{{"type":"title","text":"People · Not in a project"},{"type":"table","headers":{"Person","Assigned now","Accepted","Fixed","Passed on"},"rows":outsiderRows}}});
 	}
 }
-return {"type":"applet","data_type":"sections","sections":sections,"header":header};
+if(peopleRows.size() > 0)
+{
+	slides.add({"type":"table","title":"People","data":{"headers":{"Project","Person","Assigned now","Accepted","Fixed","Passed on"},"rows":peopleRows}});
+}
+if(noMembers.size() > 0)
+{
+	cardText = cardText + "\nNo members yet in " + noMembers.toString(", ") + ". An admin can add them in /repo → Teams.";
+}
+return {"type":"message_edit","text":cardText,"card":{"title":"Conduit stats · " + periodLabel,"theme":"modern-inline"},"slides":slides,"buttons":periodButtons};

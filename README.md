@@ -118,27 +118,27 @@ You can turn reminders off again from the same button.
 |---|---|
 | Change a project's branch or token | `/repo` → **Edit repo**. Leave the branch or token blank to keep the current one. The index is rebuilt in the background, and bugs keep routing with the old one until it's ready. |
 | Change a project's team lead | `/repo` → **Teams** → **Team leads** |
-| Add or remove project members | `/repo` → **Teams** → **Add members** / **Remove members**. Members decide whose numbers the team lead sees in the **Conduit stats** widget. Routing doesn't use them. |
-| See statistics | Open the **Conduit stats** widget. See [Statistics](#statistics-the-conduit-stats-widget). |
+| Add or remove project members | `/repo` → **Teams** → **Add members** / **Remove members**. Members decide whose numbers the team lead sees in **Conduit stats** widget. Routing doesn't use them. |
+| See statistics | **My tickets** → **Stats**. See [Statistics](#statistics-conduit-stats). |
 | Restore someone marked as having left | `/link` → **Restore developer** |
 | Remove a project | `/repo` → **Remove repo**. This also deletes its code index and duplicate-detection memory. |
 | See or change developer links | `/link` |
 | Delete data in bulk | `/sweep`: tick what to delete (tickets, repositories, developer links, other administrators), click **Continue**, then confirm with **Sweep now**. Repositories can only be swept together with their tickets. **This cannot be undone.** |
 
-### Statistics: the Conduit stats widget
-Admins and team leads have a second widget, **Conduit stats**. Its tabs are periods: **7 days**, **30 days**, **90 days** and **All time**. Each tab shows:
+### Statistics: Conduit stats
+Admins and team leads have a **Stats** button at the top of the **My tickets** widget. It sends a **Conduit stats** card to your Flux chat with four buttons: **7 days**, **30 days**, **90 days** and **All time**. Clicking one fills the card with that period's numbers:
 
 | Section | Admins | Team leads |
 |---|---|---|
-| **Routing:** routed right first time (the first person Conduit picked took the bug, with no Not mine, Forward or reminder move), compared with the period before; how often the lead agreed with Conduit's top suggestion; a chart of outcomes | ✅ | ❌ |
+| **Routing:** routed right first time (the first person Conduit picked took the bug, with no Not mine, Forward or reminder move), compared with the period before; how often the lead agreed with Conduit's top suggestion; a table of outcomes | ✅ | ❌ |
 | **Speed:** median time from filing to accept, fix and close, by severity; Blockers accepted within 1 hour | All projects | Their projects |
 | **Projects:** filed, open now, duplicates caught, average hand-offs (plus right-first-time for admins) | All projects | Their projects |
-| **People:** for each project's members, tickets assigned now, accepted, fixed and passed on | Every project, plus "Not in a project" | Members of their projects, counting only those projects' tickets |
+| **People:** for each project's members, tickets assigned now, accepted, fixed and passed on | Every project, plus people who are not members | Members of their projects, counting only those projects' tickets |
 
-Routing and Speed only count bugs filed after the widget was added; the widget says since when. Add members in `/repo → Teams` so team leads see their people.
+Routing and Speed only count bugs filed after Stats was added; the card says since when. Add members in `/repo → Teams` so team leads see their people.
 
 ### When someone leaves the organization
-Once a day, the first time an admin or lead opens **Conduit stats**, Conduit checks that every linked developer is still an active member of your Cliq organization. Someone missing on two different days is unlinked and removed from project members, and admins get a Flux message. Their code then counts as unlinked, so their bugs go to the next likely developer or to the team lead. If it was a mistake, use `/link` → **Restore developer**. Conduit also skips someone who has left at the moment it assigns a bug.
+Once a day, the first time an admin or lead opens a **Conduit stats** period, Conduit checks that every linked developer is still an active member of your Cliq organization. Someone missing on two different days is unlinked and removed from project members, and admins get a Flux message. Their code then counts as unlinked, so their bugs go to the next likely developer or to the team lead. If it was a mistake, use `/link` → **Restore developer**. Conduit also skips someone who has left at the moment it assigns a bug.
 
 ### Troubleshooting
 | What you see | What to do |
@@ -189,8 +189,8 @@ Open **My tickets** from the Cliq sidebar. As a team lead you see four tabs:
 
 Click **Open in Flux** on any ticket to get its card with the buttons that fit your role.
 
-### The Conduit stats widget
-Open **Conduit stats** from the sidebar to see your projects: how fast bugs are accepted, fixed and closed, duplicates caught, hand-offs, and each member's numbers (assigned now, accepted, fixed, passed on). Ask an admin to add your team in `/repo → Teams` if the People section says "No members yet".
+### Conduit stats
+Click **Stats** at the top of **My tickets**, then pick a period on the card Flux sends you. It shows your projects: how fast bugs are accepted, fixed and closed, duplicates caught, hand-offs, and each member's numbers (assigned now, accepted, fixed, passed on). Ask an admin to add your team in `/repo → Teams` if the card says "No members yet".
 
 ### Tips
 - Ask your developers to `/link` their GitHub accounts. The more people are linked, the fewer tickets land on you.
@@ -319,7 +319,7 @@ flowchart LR
 
 | Piece | Technology | What it does |
 |---|---|---|
-| Extension handlers | Deluge, in Cliq | 22 handlers: commands, forms, buttons, bot, two widgets, webhook |
+| Extension handlers | Deluge, in Cliq | 21 handlers: commands, forms, buttons, bot, widget, webhook |
 | Ticket storage | Cliq databases | `conduittickets`, `conduitroutes` |
 | Settings storage | Cliq extension properties | Projects, people links, admins, indexer secret, routing settings |
 | Indexer | Python 3.13, Flask, on Catalyst AppSail | Indexing, search, blame, AI triage, duplicates, reminders tick, GitHub webhooks |
@@ -494,8 +494,7 @@ flowchart TB
     MA13["13 Report as bug<br/>(message action)"]
     W14["14 Widget tabs"]
     W15["15 Widget view"]
-    W22["22 Stats tabs"]
-    W23["23 Stats view<br/>(+ left-the-org check)"]
+    F24["24 conduitstats<br/>(+ left-the-org check)"]
     BOT17["17 Flux bot<br/>(screenshots)"]
     WH18["18 Incoming webhook<br/>(reminders)"]
 
@@ -516,7 +515,7 @@ flowchart TB
     C11 --> F05
     MA13 --> F05
     W14 --> W15 --> F09
-    W22 --> W23
+    F09 -. "Stats card" .-> F24
     F09 --> F05
     F05 --> F06 & F08
     F06 --> F07
@@ -635,12 +634,12 @@ Prefills the bug form from a chat message: the title is the first sentence (≤ 
 #### 14, 15 My tickets widget
 14 decides the tabs: **Overview** and **Needs an owner** for leads and admins; **Assigned to me** and **Reported by me** for everyone. 15 draws each tab: counts, a status bar chart, a severity doughnut, team workload, and ticket lists with **Open in Flux**. A ticket's age comes from its `BUG-yyMMddHHmmss` ID (old tickets) or the record's `created_time`.
 
-#### 22, 23 Conduit stats widget
-22 returns the period tabs (`p7`, `p30`, `p90`, `pall`). 23 draws the view:
-1. Works out the viewer: admin (everything) or team lead (only projects where they are `teamlead`). Anyone else sees one line.
-2. Runs the **left-the-org check**: up to 8 linked emails per opening, each once a day, through the Users API. A miss is remembered in `leftcheck.strikes`; a second miss on a later day moves the person to `peopleleft`, removes them from members and tells the admins. A failed API call warns the admins once and changes nothing.
+#### 24 `conduitstats` (button function)
+The **Stats** button in My tickets (15) calls 09, which checks the clicker is an admin or a lead and posts a **Conduit stats** card to their Flux chat with buttons `stats-p7`, `stats-p30`, `stats-p90` and `stats-pall`. Each click runs 24, which redraws the same card (`message_edit`) for that period. (An extension can have only one widget and four commands, so Stats lives on a card.) 24:
+1. Works out the viewer: admin (everything) or team lead (only projects where they are `teamlead`). Anyone else gets one line.
+2. Runs the **left-the-org check**: up to 8 linked emails per click, each once a day, through the Users API. A miss is remembered in `leftcheck.strikes`; a second miss on a later day moves the person to `peopleleft`, removes them from members and tells the admins. A failed API call warns the admins once and changes nothing.
 3. Reads every ticket (all statuses, page by page) and its stats record from meta field 8.
-4. Counts per period: outcomes, right first time (and the period before), lead agreement, median times by severity, per-project numbers and per-member numbers.
+4. Counts per period: outcomes, right first time (and the period before), lead agreement, median times by severity, per-project numbers and per-member numbers, and returns them as label and table slides.
 
 #### 17 Flux (bot message handler)
 Handles images sent to Flux. An image goes to the reporter's open report (the one chosen with **Add screenshots**, kept 30 minutes in property `attach`), else their only open report, else Flux shows pick buttons. The image is forwarded to the assignee (else the lead, else the first admin) and "Screenshots" is noted in the ticket's details. Line 4 holds the app key placeholder.
@@ -696,7 +695,7 @@ erDiagram
 | 5 | Escalate to (lead or admins), `;`-separated | `lead@acme.com` |
 | 6 | Reminder hours | `2` |
 | 7 | Followers (joined duplicates), `;`-separated; `-` when empty and a stats record follows | `ravi@acme.com` |
-| 8 | Stats record for the Stats widget, `S:` then `key=value` pairs joined by `;` | `S:f=adesh@acme.com;v=direct;a=1761650000000;by=adesh@acme.com` |
+| 8 | Stats record for Conduit stats, `S:` then `key=value` pairs joined by `;` | `S:f=adesh@acme.com;v=direct;a=1761650000000;by=adesh@acme.com` |
 
 **`conduittickets.details`** is the description followed by sections that each start with `\n\n*Header:*`: `*AI note:*`, `*Likely files:*`, `*Routing notes:*`, `*Reporter added:*`, `*Also reported by:*`, `*Screenshots:*`. Cards are built by parsing these sections.
 
@@ -1172,7 +1171,7 @@ An error inside an `if … else if …` chain is reported at the chain's first l
 - The AI can be wrong; that's why there's a confidence check, routing notes, Not mine and the lead.
 - Blame shows who *last changed* a line, not who designed it. CODEOWNERS helps with that, and the age factor makes long-untouched code count less.
 - Flux cards fail in the sandbox because of the bot name.
-- Handlers that run without a user (schedulers, the webhook handler) can't read extension settings, so the left-the-org check runs when an admin or lead opens Conduit stats. If nobody opens it, nobody is checked (05 still skips leavers when assigning).
+- Handlers that run without a user (schedulers, the webhook handler) can't read extension settings, so the left-the-org check runs when an admin or lead opens Conduit stats (My tickets → Stats). If nobody opens it, nobody is checked (05 still skips leavers when assigning).
 - Stats start with bugs filed after the widget was added; older tickets have no stats record.
 
 ---
@@ -1359,10 +1358,10 @@ The Deluge source lives in `handlers/`, numbered to match the component table in
 
 | Folder | Files |
 |---|---|
-| `functions/` | 01–09, 20, 21 |
+| `functions/` | 01–09, 20, 21, 24 |
 | `commands/` | 10 `/repo`, 11 `/bug`, 12 `/link`, 19 `/sweep` |
 | `message-actions/` | 13 Report as bug |
-| `widgets/` | 14, 15 My tickets; 22, 23 Conduit stats |
+| `widgets/` | 14, 15 My tickets |
 | `bot/` | 17 Flux |
 | `incoming-webhook/` | 18 |
 

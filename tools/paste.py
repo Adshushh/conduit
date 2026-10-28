@@ -44,8 +44,7 @@ HANDLERS = [
     ("19", "commands/19-command-sweep.dg", "Command /sweep: execution handler"),
     ("20", "functions/20-function-conduitsweepform.dg", "Function: conduitsweepform"),
     ("21", "functions/21-function-conduitsweepaction.dg", "Function: conduitsweepaction"),
-    ("22", "widgets/22-widget-stats-tabs.dg", "Widget Conduit stats: tabs handler"),
-    ("23", "widgets/23-widget-stats-view.dg", "Widget Conduit stats: view handler"),
+    ("24", "functions/24-function-conduitstats.dg", "Function: conduitstats"),
 ]
 
 WEBHOOK_PLACEHOLDER = "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=PASTE_APP_KEY"

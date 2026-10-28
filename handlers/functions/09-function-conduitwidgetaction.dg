@@ -41,6 +41,59 @@ if(targetId == "newbug")
 	inputs.add({"type":"hidden","name":"srcchat","value":"widget"});
 	return {"type":"form","title":"Report a bug","name":"conduitBugForm","button_label":"Submit","inputs":inputs,"action":{"type":"invoke.function","name":"conduitbugsubmit"}};
 }
+// Stats: admins and team leads get a card in Flux with one button per period.
+if(targetId == "stats")
+{
+	statsAllowed = false;
+	try
+	{
+		p = zoho.cliq.extension.getProperties("admins");
+		if(p != null && p.get("admins") != null)
+		{
+			statsAdmins = p.get("admins").toString().toLowerCase().toList(",");
+			if(statsAdmins.contains(me))
+			{
+				statsAllowed = true;
+			}
+		}
+		p = zoho.cliq.extension.getProperties("services");
+		if(p != null && p.get("services") != null)
+		{
+			statsServices = p.get("services").toMap();
+			for each statsSvc in statsServices.keys()
+			{
+				if(ifnull(statsServices.get(statsSvc).get("teamlead"),"").toString().toLowerCase() == me)
+				{
+					statsAllowed = true;
+				}
+			}
+		}
+	}
+	catch (err)
+	{
+		statsAllowed = false;
+	}
+	if(!statsAllowed)
+	{
+		return {"type":"banner","text":"Statistics are for admins and team leads.","status":"failure"};
+	}
+	statsButtons = List();
+	statsButtons.add({"label":"7 days","type":"+","key":"stats-p7","action":{"type":"invoke.function","data":{"name":"conduitstats"}}});
+	statsButtons.add({"label":"30 days","type":"+","key":"stats-p30","action":{"type":"invoke.function","data":{"name":"conduitstats"}}});
+	statsButtons.add({"label":"90 days","type":"+","key":"stats-p90","action":{"type":"invoke.function","data":{"name":"conduitstats"}}});
+	statsButtons.add({"label":"All time","type":"+","key":"stats-pall","action":{"type":"invoke.function","data":{"name":"conduitstats"}}});
+	statsMsg = Map();
+	statsMsg.put("text","Choose a period to see routing, speed, projects and people.");
+	statsMsg.put("card",{"title":"Conduit stats","theme":"modern-inline"});
+	statsMsg.put("buttons",statsButtons);
+	statsMsg.put("userids",me);
+	statsResp = zoho.cliq.postToBot(botName,statsMsg);
+	if(statsResp != null && statsResp.get("code") != null)
+	{
+		return {"type":"banner","text":"Couldn't reach Flux. Subscribe to the Flux bot and try again.","status":"failure"};
+	}
+	return {"type":"banner","text":"Stats sent to your Flux chat.","status":"success"};
+}
 if(!targetId.startsWith("open-"))
 {
 	return {"type":"banner","text":"Unknown action.","status":"failure"};

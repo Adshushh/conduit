@@ -1,7 +1,0 @@
-// Stats widget: tabs. Each tab is a period; the view shows the numbers for it.
-tabs = List();
-tabs.add({"label":"7 days","id":"p7"});
-tabs.add({"label":"30 days","id":"p30"});
-tabs.add({"label":"90 days","id":"p90"});
-tabs.add({"label":"All time","id":"pall"});
-return {"tabs":tabs,"tab_view_type":"classic"};
