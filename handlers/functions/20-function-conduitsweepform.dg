@@ -37,7 +37,7 @@ summaryRows = List();
 if(pickTickets)
 {
 	chosen.add("tickets");
-	summaryRows.add({"Tickets":"Every ticket, its routing record and duplicate detection. The My tickets widget empties."});
+	summaryRows.add({"Tickets":"Every ticket, its routing record and duplicate detection. The Desk widget empties."});
 }
 if(pickRepos)
 {

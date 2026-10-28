@@ -1,4 +1,4 @@
-// conduitwidgetaction: buttons in the My tickets widget.
+// conduitwidgetaction: buttons in the Desk widget.
 botName = "flux";
 dbName = "conduittickets";
 routeDb = "conduitroutes";

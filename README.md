@@ -109,7 +109,7 @@ In `/repo`, click **Reminders**, then **Turn on**. Cliq asks you for a webhook t
 
 With reminders on, Conduit checks open tickets every 5 minutes. How long a bug can wait depends on its severity: **Blocker** 1 hour, **High** 2 hours, **Medium** the interval in Settings, **Low** twice that.
 - If a developer hasn't acted on a ticket within the reminder interval, Flux reminds them. If they stay silent after the reminder, the ticket moves to the next most likely developer.
-- If a ticket has no owner, the team lead gets **one** reminder message per check listing every unowned bug that's due, up to 3 reminders per bug. After that, it stays in **My tickets → Needs an owner**.
+- If a ticket has no owner, the team lead gets **one** reminder message per check listing every unowned bug that's due, up to 3 reminders per bug. After that, it stays in **Desk → Needs an owner**.
 
 You can turn reminders off again from the same button.
 
@@ -119,14 +119,14 @@ You can turn reminders off again from the same button.
 | Change a project's branch or token | `/repo` → **Edit repo**. Leave the branch or token blank to keep the current one. The index is rebuilt in the background, and bugs keep routing with the old one until it's ready. |
 | Change a project's team lead | `/repo` → **Teams** → **Team leads** |
 | Add or remove project members | `/repo` → **Teams** → **Add members** / **Remove members**. Members decide whose numbers the team lead sees in **Conduit stats** widget. Routing doesn't use them. |
-| See statistics | **My tickets** → **Stats**. See [Statistics](#statistics-conduit-stats). |
+| See statistics | **Desk** → **Stats**. See [Statistics](#statistics-conduit-stats). |
 | Restore someone marked as having left | `/link` → **Restore developer** |
 | Remove a project | `/repo` → **Remove repo**. This also deletes its code index and duplicate-detection memory. |
 | See or change developer links | `/link` |
 | Delete data in bulk | `/sweep`: tick what to delete (tickets, repositories, developer links, other administrators), click **Continue**, then confirm with **Sweep now**. Repositories can only be swept together with their tickets. **This cannot be undone.** |
 
 ### Statistics: Conduit stats
-Admins and team leads have a **Stats** button at the top of the **My tickets** widget. It sends a **Conduit stats** card to your Flux chat with four buttons: **7 days**, **30 days**, **90 days** and **All time**. Clicking one fills the card with that period's numbers:
+Admins and team leads have a **Stats** button at the top of the **Desk** widget. It sends a **Conduit stats** card to your Flux chat with four buttons: **7 days**, **30 days**, **90 days** and **All time**. Clicking one fills the card with that period's numbers:
 
 | Section | Admins | Team leads |
 |---|---|---|
@@ -181,8 +181,8 @@ Conduit answers two questions:
 
 A developer's confidence is the **lower** of the two. Below the minimum set in `/repo → Settings`, the bug comes to you. If a developer later clicks **Not mine**, the bug moves to the next person on the list without asking you again. Section 12 has worked examples.
 
-### The My tickets widget
-Open **My tickets** from the Cliq sidebar. As a team lead you see four tabs:
+### The Desk widget
+Open **Desk** from the Cliq sidebar. As a team lead you see four tabs:
 - **Overview:** your projects' tickets at a glance, including finished ones.
 - **Needs an owner:** tickets waiting for you to assign them.
 - **Assigned to me** and **Reported by me:** the same tabs everyone has.
@@ -190,7 +190,7 @@ Open **My tickets** from the Cliq sidebar. As a team lead you see four tabs:
 Click **Open in Flux** on any ticket to get its card with the buttons that fit your role.
 
 ### Conduit stats
-Click **Stats** at the top of **My tickets**, then pick a period on the card Flux sends you. It shows your projects: how fast bugs are accepted, fixed and closed, duplicates caught, hand-offs, and each member's numbers (assigned now, accepted, fixed, passed on). Ask an admin to add your team in `/repo → Teams` if the card says "No members yet".
+Click **Stats** at the top of **Desk**, then pick a period on the card Flux sends you. It shows your projects: how fast bugs are accepted, fixed and closed, duplicates caught, hand-offs, and each member's numbers (assigned now, accepted, fixed, passed on). Ask an admin to add your team in `/repo → Teams` if the card says "No members yet".
 
 ### Tips
 - Ask your developers to `/link` their GitHub accounts. The more people are linked, the fewer tickets land on you.
@@ -211,7 +211,7 @@ There are three ways to report one:
   - **Description:** the steps to reproduce, what you expected, and what actually happened.
   - **Severity:** Blocker, High, Medium or Low.
 - **Turn a chat message into a report:** hover over any message, open its menu, and choose **Report as bug**. The form is filled in from the message. The person who wrote the message becomes the reporter, and Flux replies under that message so the team knows it's being tracked.
-- **Use the widget:** click **Report a bug** in the **My tickets** widget.
+- **Use the widget:** click **Report a bug** in the **Desk** widget.
 
 **What happens next:**
 - You get a **Bug reported** card in your Flux chat with the ticket ID. All updates arrive in Flux, never in the channel where you reported it.
@@ -241,7 +241,7 @@ If the reporter clicks **Still broken**, the ticket comes back to you.
 
 **Reminders:** if you don't act on a ticket within the reminder interval, Flux reminds you once. If you stay silent after that, the ticket moves to the next developer.
 
-**My tickets widget:** the **Assigned to me** tab lists your open tickets, and **Reported by me** lists the bugs you filed.
+**Desk widget:** the **Assigned to me** tab lists your open tickets, and **Reported by me** lists the bugs you filed.
 
 ### Ticket statuses
 | Status | Meaning |
@@ -631,11 +631,11 @@ Shows the bug form. With one project the project field can be left blank.
 #### 13 Report as bug (message action)
 Prefills the bug form from a chat message: the title is the first sentence (≤ 80 characters), the description is the message (≤ 900) plus "Reported from a message by X in Y". Hidden fields carry the author and message so 05 can reply under it.
 
-#### 14, 15 My tickets widget
+#### 14, 15 Desk widget
 14 decides the tabs: **Overview** and **Needs an owner** for leads and admins; **Assigned to me** and **Reported by me** for everyone. 15 draws each tab: counts, a status bar chart, a severity doughnut, team workload, and ticket lists with **Open in Flux**. A ticket's age comes from its `BUG-yyMMddHHmmss` ID (old tickets) or the record's `created_time`.
 
 #### 24 `conduitstats` (button function)
-The **Stats** button in My tickets (15) calls 09, which checks the clicker is an admin or a lead and posts a **Conduit stats** card to their Flux chat with buttons `stats-p7`, `stats-p30`, `stats-p90` and `stats-pall`. Each click runs 24, which redraws the same card (`message_edit`) for that period. (An extension can have only one widget and four commands, so Stats lives on a card.) 24:
+The **Stats** button in Desk (15) calls 09, which checks the clicker is an admin or a lead and posts a **Conduit stats** card to their Flux chat with buttons `stats-p7`, `stats-p30`, `stats-p90` and `stats-pall`. Each click runs 24, which redraws the same card (`message_edit`) for that period. (An extension can have only one widget and four commands, so Stats lives on a card.) 24:
 1. Works out the viewer: admin (everything) or team lead (only projects where they are `teamlead`). Anyone else gets one line.
 2. Runs the **left-the-org check**: up to 8 linked emails per click, each once a day, through the Users API. A miss is remembered in `leftcheck.strikes`; a second miss on a later day moves the person to `peopleleft`, removes them from members and tells the admins. A failed API call warns the admins once and changes nothing.
 3. Reads every ticket (all statuses, page by page) and its stats record from meta field 8.
@@ -647,7 +647,7 @@ Handles images sent to Flux. An image goes to the reporter's open report (the on
 #### 18 Extension incoming webhook (reminders)
 Called by the indexer with `{"action":"tick"}`. Reads Open and Needs info tickets (page by page) and for each due ticket:
 - **Needs info:** reminds the reporter.
-- **Unowned:** collected per team lead, sent as one message per check, "reminder N of 3"; after 3 it stays in My tickets → Needs an owner.
+- **Unowned:** collected per team lead, sent as one message per check, "reminder N of 3"; after 3 it stays in Desk → Needs an owner.
 - **Assigned, first time:** a reminder card to the developer (`reminders = 1`).
 - **Assigned, already reminded:** moves to the next candidate (adds the developer to `declined`), else to the lead.
 
@@ -1171,7 +1171,7 @@ An error inside an `if … else if …` chain is reported at the chain's first l
 - The AI can be wrong; that's why there's a confidence check, routing notes, Not mine and the lead.
 - Blame shows who *last changed* a line, not who designed it. CODEOWNERS helps with that, and the age factor makes long-untouched code count less.
 - Flux cards fail in the sandbox because of the bot name.
-- Handlers that run without a user (schedulers, the webhook handler) can't read extension settings, so the left-the-org check runs when an admin or lead opens Conduit stats (My tickets → Stats). If nobody opens it, nobody is checked (05 still skips leavers when assigning).
+- Handlers that run without a user (schedulers, the webhook handler) can't read extension settings, so the left-the-org check runs when an admin or lead opens Conduit stats (Desk → Stats). If nobody opens it, nobody is checked (05 still skips leavers when assigning).
 - Stats start with bugs filed after the widget was added; older tickets have no stats record.
 
 ---
@@ -1212,7 +1212,7 @@ A 5-minute run-through for the published copy, with two people (a reporter and a
 5. **Reporter's Flux:** "Please check", click **Close ticket**.
 6. **Duplicate:** file the same bug again and show "Already reported?" → **Join that ticket**.
 7. **Thin report:** `/bug` with title `App broken` and description `doesnt work`, show the questions.
-8. **Lead view:** open **My tickets → Overview**, then a "Who should own this?" card if one exists.
+8. **Lead view:** open **Desk → Overview**, then a "Who should own this?" card if one exists.
 9. **Auto re-index:** push a commit, wait 2 minutes, run `/repo`: "updated 1 min ago".
 
 ## 22. Review questions and answers
@@ -1300,7 +1300,7 @@ Past tickets are stored as vectors per project. A new report with similarity ≥
 Catalyst cron calls `/tick` every 5 minutes (which also keeps the indexer awake); the indexer calls each org's incoming webhook handler; that handler reads open tickets and reminds or moves them. Severity sets the wait: Blocker 1 h, High 2 h, Medium the setting, Low twice it.
 
 **Q: Why are unowned reminders grouped and capped at 3?**
-A lead with seven unowned bugs got seven messages. Now they get one list per check, and each bug at most 3 times. After that it stays in My tickets → Needs an owner.
+A lead with seven unowned bugs got seven messages. Now they get one list per check, and each bug at most 3 times. After that it stays in Desk → Needs an owner.
 
 **Q: What stops someone clicking a button twice?**
 Every button checks the ticket's current state first and replies "You already…". Sweep cards use a one-time id.
@@ -1361,7 +1361,7 @@ The Deluge source lives in `handlers/`, numbered to match the component table in
 | `functions/` | 01–09, 20, 21, 24 |
 | `commands/` | 10 `/repo`, 11 `/bug`, 12 `/link`, 19 `/sweep` |
 | `message-actions/` | 13 Report as bug |
-| `widgets/` | 14, 15 My tickets |
+| `widgets/` | 14, 15 Desk |
 | `bot/` | 17 Flux |
 | `incoming-webhook/` | 18 |
 

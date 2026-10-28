@@ -155,7 +155,7 @@ for each wanted in statusList
 						}
 						else if(assignee == "unassigned")
 						{
-							// Nobody owns it: remind the lead up to 3 times. After that it stays in My tickets under Needs an owner.
+							// Nobody owns it: remind the lead up to 3 times. After that it stays in Desk under Needs an owner.
 							if(status == "Open" && reminders < maxLeadReminders)
 							{
 								nagCount = reminders + 1;
@@ -813,7 +813,7 @@ for each leadKey in leadDigest.keys()
 	try
 	{
 		digestMsg = Map();
-		digestMsg.put("text",headText + dueText + "\n\nAssign them from *My tickets → Needs an owner*, or from their cards in this chat.");
+		digestMsg.put("text",headText + dueText + "\n\nAssign them from *Desk → Needs an owner*, or from their cards in this chat.");
 		digestMsg.put("userids",leadKey);
 		zoho.cliq.postToBot(botName,digestMsg);
 	}

@@ -1,4 +1,4 @@
-// My tickets widget: the view.
+// Desk widget: the view.
 dbName = "conduittickets";
 me = user.get("email").toLowerCase();
 tab = "assigned";
@@ -7,7 +7,7 @@ if(target != null && target.containKey("id"))
 	tab = target.get("id").toString();
 }
 nowMs = zoho.currenttime.toLong();
-header = {"title":"My tickets","navigation":"new","buttons":{{"label":"Report a bug","type":"invoke.function","name":"conduitwidgetaction","id":"newbug"}}};
+header = {"title":"Desk","navigation":"new","buttons":{{"label":"Report a bug","type":"invoke.function","name":"conduitwidgetaction","id":"newbug"}}};
 
 admins = "";
 services = Map();
@@ -40,7 +40,7 @@ for each svcName in services.keys()
 // Admins and team leads also get a Stats button, which sends the stats card to Flux.
 if(isLead)
 {
-	header = {"title":"My tickets","navigation":"new","buttons":{{"label":"Report a bug","type":"invoke.function","name":"conduitwidgetaction","id":"newbug"},{"label":"Stats","type":"invoke.function","name":"conduitwidgetaction","id":"stats"}}};
+	header = {"title":"Desk","navigation":"new","buttons":{{"label":"Report a bug","type":"invoke.function","name":"conduitwidgetaction","id":"newbug"},{"label":"Stats","type":"invoke.function","name":"conduitwidgetaction","id":"stats"}}};
 }
 sevIcon = {"Blocker":"🔴","High":"🟠","Medium":"🟡","Low":"⚪"};
 
