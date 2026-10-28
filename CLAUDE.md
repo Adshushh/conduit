@@ -19,7 +19,7 @@ Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bu
 - Marketplace incoming-webhook endpoint (used in `conduitrepomenu` for reminders): app **8855**.
 
 ## Architecture
-1. **Cliq extension (Deluge)** — commands, buttons, forms, widget, scheduler, bot, incoming webhook.
+1. **Cliq extension (Deluge)** — commands, buttons, forms, two widgets, bot, incoming webhook.
 2. **Indexer** (Flask on Catalyst AppSail): `app.py`, `router.py`, `tickets.py`, `index_repo.py`, `registry.py`, `quickml.py`.
 3. **Pinecone** index `conduit` with integrated embedding (multilingual-e5-large).
    - Code namespaces: `<tenant>-<project>`.
@@ -75,7 +75,7 @@ Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bun
 | 12 | `/link` | Command |
 | 13 | Report as bug | Message action |
 | 14, 15 | My tickets widget | Tabs and view |
-| 16 | `conduitdigest` | Scheduler, daily 9:30 Asia/Kolkata |
+| 16 | — | Removed (was the `conduitdigest` daily digest). Delete the scheduler in Cliq |
 | 17 | Flux | Bot message handler |
 | 18 | Extension incoming webhook | Reminder logic, called by `/tick` |
 | 19 | `/sweep` | Command: checkbox form of what to delete |
@@ -108,8 +108,8 @@ Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bun
 - **Ticket ids** are the project name in capitals and a running number per project: `CANTEEN-1`, `CANTEEN-2`. The counter lives in extension property `counters` (project → last number, as text) and is never reset, not even by `/sweep`. Before using a number, 05 checks no ticket already has it and moves on if one does. Old tickets keep `BUG-yyMMddHHmmss`; the widget takes their age from the id and uses the record `created_time` for new ones.
 - **Ticket details (990 characters)** are rebuilt by the same fit block wherever they are written (05, 07, 08, 17): Likely files always kept, AI note up to 300, updates (Reporter added, Also reported by, Screenshots) at least 300 with the oldest dropped first, the description gets the rest (at least 150) and is shortened with "…".
 - **Reminder interval by severity** (set in 05 when the bug is filed, stored in meta field 6): Blocker at most 1 hour, High at most 2, Medium the Settings interval, Low twice it.
-- **Unowned-bug reminders (18):** due unowned bugs are collected per team lead and sent as **one** message per check (ID, title, severity, "reminder N of 3"); each unowned bug is reminded at most **3** times, then only the daily digest lists it. Reminders to an assigned developer stay one card per bug.
-- **Reading tickets in bulk** (15, 16, 17, 18, 19): `getRecords` returns at most 100, so each status is read page by page (`limit` 100, `from_index` from the second page), keeping records once by id and stopping when a page is short or adds nothing new; up to 1000 per status. `/sweep` (21) deletes the first 100 repeatedly until a status is empty, up to 2000. The reminder handler (18) builds a ticket card only for tickets it actually sends a card for.
+- **Unowned-bug reminders (18):** due unowned bugs are collected per team lead and sent as **one** message per check (ID, title, severity, "reminder N of 3"); each unowned bug is reminded at most **3** times, then it only shows in My tickets → Needs an owner. Reminders to an assigned developer stay one card per bug.
+- **Reading tickets in bulk** (15, 17, 18, 19, 23): `getRecords` returns at most 100, so each status is read page by page (`limit` 100, `from_index` from the second page), keeping records once by id and stopping when a page is short or adds nothing new; up to 1000 per status. `/sweep` (21) deletes the first 100 repeatedly until a status is empty, up to 2000. The reminder handler (18) builds a ticket card only for tickets it actually sends a card for.
 - **Blocker alert:** when a Blocker goes straight to a developer, the team lead (or admins) also gets a one-line 🚨 alert in Flux.
 - **Ticket updates go to the reporter's Flux chat** (`originChat = "dm"`), never back into the channel the bug was filed from.
 - **Non-admin `/link name`** sends Approve/Decline cards to every admin in Flux.

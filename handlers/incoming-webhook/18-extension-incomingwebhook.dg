@@ -155,7 +155,7 @@ for each wanted in statusList
 						}
 						else if(assignee == "unassigned")
 						{
-							// Nobody owns it: remind the lead up to 3 times, then leave it to the daily digest.
+							// Nobody owns it: remind the lead up to 3 times. After that it stays in My tickets under Needs an owner.
 							if(status == "Open" && reminders < maxLeadReminders)
 							{
 								nagCount = reminders + 1;

@@ -27,7 +27,7 @@ The diagrams are written in [Mermaid](https://mermaid.js.org/), which GitHub dra
 11. [Routing: from a bug report to a person](#11-routing-from-a-bug-report-to-a-person)
 12. [Confidence and the team-lead check](#12-confidence-and-the-team-lead-check)
 13. [Duplicate detection](#13-duplicate-detection)
-14. [Automation: reminders, the digest and auto re-index](#14-automation-reminders-the-digest-and-auto-re-index)
+14. [Automation: reminders and auto re-index](#14-automation-reminders-and-auto-re-index)
 15. [Multiple orgs and security](#15-multiple-orgs-and-security)
 16. [Zoho Catalyst: what runs where](#16-zoho-catalyst-what-runs-where)
 17. [Cards, ticket IDs and other details](#17-cards-ticket-ids-and-other-details)
@@ -57,7 +57,7 @@ The diagrams are written in [Mermaid](https://mermaid.js.org/), which GitHub dra
 1. Install **Conduit** from the Zoho Marketplace into your Cliq organization.
 2. When Cliq asks you to authorize the extension's connections, approve all of them:
    - `conduitcliq`: checks that the people you add are members of your organization.
-   - `conduitdata`: lets reminders and the daily digest read tickets.
+   - `conduitdata`: lets reminders read tickets.
    - `conduitmsg`: lets Flux update its cards.
 3. Open a chat with the **Flux** bot once, so you receive its messages.
 
@@ -109,7 +109,7 @@ In `/repo`, click **Reminders**, then **Turn on**. Cliq asks you for a webhook t
 
 With reminders on, Conduit checks open tickets every 5 minutes. How long a bug can wait depends on its severity: **Blocker** 1 hour, **High** 2 hours, **Medium** the interval in Settings, **Low** twice that.
 - If a developer hasn't acted on a ticket within the reminder interval, Flux reminds them. If they stay silent after the reminder, the ticket moves to the next most likely developer.
-- If a ticket has no owner, the team lead gets **one** reminder message per check listing every unowned bug that's due, up to 3 reminders per bug. After that, it only appears in the daily digest.
+- If a ticket has no owner, the team lead gets **one** reminder message per check listing every unowned bug that's due, up to 3 reminders per bug. After that, it stays in **My tickets → Needs an owner**.
 
 You can turn reminders off again from the same button.
 
@@ -165,7 +165,6 @@ An admin makes you the team lead when they add your project. You are the safety 
   - **Won't fix:** close it with a reason, which the reporter sees.
 - **Reminders** (if your admin turned them on): one message per check listing the unowned bugs that are due, up to 3 reminders per bug.
 - **Blocker alerts:** when a Blocker goes straight to a developer, you get a 🚨 message too, so you know it's being handled.
-- **A daily digest:** every morning at 9:30 (Asia/Kolkata time), Flux sends you a summary of your projects' open tickets. If nothing is open, you get no message.
 
 ### "Who should own this?" cards
 When Conduit isn't confident enough about who should fix a bug, it asks you instead of guessing. The card shows:
@@ -275,7 +274,7 @@ If the reporter clicks **Still broken**, the ticket comes back to you.
 
 Conduit has two halves that talk over HTTPS:
 
-1. **The Cliq extension**, written in **Deluge** (Zoho's scripting language). It owns everything people see: commands, forms, buttons, the Flux bot, the widget, the daily digest. It also stores the tickets, in Cliq databases.
+1. **The Cliq extension**, written in **Deluge** (Zoho's scripting language). It owns everything people see: commands, forms, buttons, the Flux bot, the widgets. It also stores the tickets, in Cliq databases.
 2. **The indexer**, a small **Python (Flask)** web service hosted on **Zoho Catalyst AppSail**. It does the heavy work Deluge can't: reading whole repositories, vector search, `git blame`, calling the AI, and finding duplicates.
 
 The indexer keeps no tickets. It only knows code, a short memory of past ticket texts (for duplicates), and the list of orgs that want reminders.
@@ -320,7 +319,7 @@ flowchart LR
 
 | Piece | Technology | What it does |
 |---|---|---|
-| Extension handlers | Deluge, in Cliq | 21 handlers: commands, forms, buttons, bot, widget, scheduler, webhook |
+| Extension handlers | Deluge, in Cliq | 22 handlers: commands, forms, buttons, bot, two widgets, webhook |
 | Ticket storage | Cliq databases | `conduittickets`, `conduitroutes` |
 | Settings storage | Cliq extension properties | Projects, people links, admins, indexer secret, routing settings |
 | Indexer | Python 3.13, Flask, on Catalyst AppSail | Indexing, search, blame, AI triage, duplicates, reminders tick, GitHub webhooks |
@@ -479,7 +478,6 @@ A Cliq extension is a bundle of components, each with a **handler**: a Deluge sc
 | **Function** (button or form) | Runs when a card button is clicked or a form is submitted. Buttons say which function to call with `"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}` and carry a `key` such as `accept-12345` |
 | **Message action** | An item in the menu of any chat message |
 | **Widget** | A panel in the Cliq sidebar, with a tabs handler and a view handler |
-| **Scheduler** | Runs on a schedule |
 | **Bot** | Flux. Its message handler runs when someone sends Flux a message |
 | **Incoming webhook handler** | Runs when an outside service (the indexer) calls the extension |
 
@@ -499,7 +497,6 @@ flowchart TB
     W22["22 Stats tabs"]
     W23["23 Stats view<br/>(+ left-the-org check)"]
     BOT17["17 Flux bot<br/>(screenshots)"]
-    SCH16["16 conduitdigest<br/>(daily 9:30)"]
     WH18["18 Incoming webhook<br/>(reminders)"]
 
     F01["01 conduitrepomenu<br/>/repo buttons"]
@@ -645,16 +642,13 @@ Prefills the bug form from a chat message: the title is the first sentence (≤ 
 3. Reads every ticket (all statuses, page by page) and its `stats` record.
 4. Counts per period: outcomes, right first time (and the period before), lead agreement, median times by severity, per-project numbers and per-member numbers.
 
-#### 16 `conduitdigest` (scheduler)
-Daily at 9:30 Asia/Kolkata. For each team lead: open tickets, need an owner, waiting for the reporter, fixed awaiting confirmation, not accepted for over a day. No message if nothing is open.
-
 #### 17 Flux (bot message handler)
 Handles images sent to Flux. An image goes to the reporter's open report (the one chosen with **Add screenshots**, kept 30 minutes in property `attach`), else their only open report, else Flux shows pick buttons. The image is forwarded to the assignee (else the lead, else the first admin) and "Screenshots" is noted in the ticket's details. Line 4 holds the app key placeholder.
 
 #### 18 Extension incoming webhook (reminders)
 Called by the indexer with `{"action":"tick"}`. Reads Open and Needs info tickets (page by page) and for each due ticket:
 - **Needs info:** reminds the reporter.
-- **Unowned:** collected per team lead, sent as one message per check, "reminder N of 3"; after 3 only the digest lists it.
+- **Unowned:** collected per team lead, sent as one message per check, "reminder N of 3"; after 3 it stays in My tickets → Needs an owner.
 - **Assigned, first time:** a reminder card to the developer (`reminders = 1`).
 - **Assigned, already reminded:** moves to the next candidate (adds the developer to `declined`), else to the lead.
 
@@ -753,7 +747,7 @@ Connections are OAuth grants the extension uses to call Zoho APIs.
 | Connection | Scopes | Used for |
 |---|---|---|
 | `conduitcliq` | ZohoCliq.Webhooks.CREATE, ZohoCliq.Users.READ | Org-member checks (Users API) |
-| `conduitdata` | StorageData.ALL, Webhooks.CREATE | Reading tickets from the scheduler (16) and webhook handler (18), which run without a user |
+| `conduitdata` | StorageData.ALL, Webhooks.CREATE | Reading and updating tickets from the webhook handler (18), which runs without a user |
 | `conduitmsg` | Messages.UPDATE, Messages.READ | Editing Flux cards |
 
 ### Pinecone namespaces
@@ -1012,7 +1006,7 @@ When a ticket is closed or marked Won't fix, it is removed from this memory (`/t
 
 ---
 
-## 14. Automation: reminders, the digest and auto re-index
+## 14. Automation: reminders and auto re-index
 
 ### Reminders
 
@@ -1045,9 +1039,6 @@ sequenceDiagram
 - There are two timers: the **Catalyst cron** (every 5 minutes, also keeps the service awake) and an **in-process ticker** in the indexer (every `TICK_MINUTES`, default 10, while the service is awake). Both call `ping_orgs()`.
 - Only orgs that turned reminders on are in the registry.
 - A ticket is due when `now − changedat` ≥ its reminder hours. Every action (accept, forward, …) resets `changedat` and `reminders`.
-
-### Daily digest
-Handler 16, a Cliq scheduler, runs at 9:30 Asia/Kolkata. It reads tickets with the `conduitdata` connection (no user is present) and sends each team lead one summary for their projects.
 
 ### Auto re-index on push
 
@@ -1146,7 +1137,7 @@ The `details` field holds 990 characters. Wherever it's written (05, 07, 08, 17)
 4. The **description** gets the rest (at least 150), shortened with "…".
 
 ### Reading many tickets
-Cliq's `getRecords` returns at most 100 records. Handlers 15, 16, 17, 18 and 19 read each status page by page (`limit` 100, `from_index` from the second page), keep each record once by id, and stop when a page is short or adds nothing new, up to 1000 per status. `/sweep` deletes the first 100 again and again until a status is empty, up to 2000.
+Cliq's `getRecords` returns at most 100 records. Handlers 15, 17, 18, 19 and 23 read each status page by page (`limit` 100, `from_index` from the second page), keep each record once by id, and stop when a page is short or adds nothing new, up to 1000 per status. `/sweep` deletes the first 100 again and again until a status is empty, up to 2000.
 
 ### Bot name
 The published bot's unique name is `flux`; the sandbox's is `conduitflux`. Handlers use `flux`, so Flux cards only work in the published copy.
@@ -1181,7 +1172,7 @@ An error inside an `if … else if …` chain is reported at the chain's first l
 - The AI can be wrong; that's why there's a confidence check, routing notes, Not mine and the lead.
 - Blame shows who *last changed* a line, not who designed it. CODEOWNERS helps with that, and the age factor makes long-untouched code count less.
 - Flux cards fail in the sandbox because of the bot name.
-- Schedulers can't read extension settings, so the left-the-org check runs when an admin or lead opens Conduit stats. If nobody opens it, nobody is checked (05 still skips leavers when assigning).
+- Handlers that run without a user (schedulers, the webhook handler) can't read extension settings, so the left-the-org check runs when an admin or lead opens Conduit stats. If nobody opens it, nobody is checked (05 still skips leavers when assigning).
 - Stats start with bugs filed after the widget was added; older tickets have no `stats` record.
 
 ---
@@ -1310,7 +1301,7 @@ Past tickets are stored as vectors per project. A new report with similarity ≥
 Catalyst cron calls `/tick` every 5 minutes (which also keeps the indexer awake); the indexer calls each org's incoming webhook handler; that handler reads open tickets and reminds or moves them. Severity sets the wait: Blocker 1 h, High 2 h, Medium the setting, Low twice it.
 
 **Q: Why are unowned reminders grouped and capped at 3?**
-A lead with seven unowned bugs got seven messages. Now they get one list per check, and each bug at most 3 times, then only the daily digest.
+A lead with seven unowned bugs got seven messages. Now they get one list per check, and each bug at most 3 times. After that it stays in My tickets → Needs an owner.
 
 **Q: What stops someone clicking a button twice?**
 Every button checks the ticket's current state first and replies "You already…". Sweep cards use a one-time id.
@@ -1372,7 +1363,6 @@ The Deluge source lives in `handlers/`, numbered to match the component table in
 | `commands/` | 10 `/repo`, 11 `/bug`, 12 `/link`, 19 `/sweep` |
 | `message-actions/` | 13 Report as bug |
 | `widgets/` | 14, 15 My tickets; 22, 23 Conduit stats |
-| `schedulers/` | 16 `conduitdigest` |
 | `bot/` | 17 Flux |
 | `incoming-webhook/` | 18 |
 

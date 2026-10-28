@@ -39,7 +39,6 @@ HANDLERS = [
     ("13", "message-actions/13-messageaction-reportasbug.dg", "Message action Report as bug"),
     ("14", "widgets/14-widget-mytickets-tabs.dg", "Widget My tickets: tabs handler"),
     ("15", "widgets/15-widget-mytickets-view.dg", "Widget My tickets: view handler"),
-    ("16", "schedulers/16-scheduler-conduitdigest.dg", "Scheduler conduitdigest"),
     ("17", "bot/17-bot-flux-messagehandler.dg", "Bot Flux: message handler"),
     ("18", "incoming-webhook/18-extension-incomingwebhook.dg", "Extension: incoming webhook handler"),
     ("19", "commands/19-command-sweep.dg", "Command /sweep: execution handler"),
