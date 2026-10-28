@@ -5,7 +5,8 @@ Conduit routing: decide which code a bug is about and who should own it.
     2. Optionally ask an LLM which chunks are really responsible, for a short
        triage note, and for questions to ask the reporter when the report is thin.
     3. Run git blame on the top 3 files (only the matched lines) and score each
-       author: lines they own x file weight (3, 2, 1).
+       author: lines they own x file weight (3, 2, 1). Each line counts by the age
+       of its commit: full when new, half every 90 days, at least 0.2.
     4. Map authors to Cliq users through the "people" table Conduit keeps.
        Owners named in the repo's CODEOWNERS file for a picked file get a bonus,
        weighted like the file, so they count even when blame is a close call.
@@ -23,6 +24,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 import requests
 
@@ -35,7 +37,7 @@ MAX_CANDIDATES = 5
 SNIPPET_CHARS = 900
 
 BLAME_FIELDS = ("{target{... on Commit{blame(path:$path){ranges{startingLine endingLine "
-                "commit{author{name email user{login}}}}}}}}")
+                "commit{authoredDate author{name email user{login}}}}}}}}")
 BLAME_QUERY = (
     "query($owner:String!,$name:String!,$path:String!){repository(owner:$owner,name:$name)"
     "{defaultBranchRef" + BLAME_FIELDS + "}}"
@@ -69,6 +71,10 @@ _codeowners_lock = threading.Lock()
 # fewer blamed lines than this is too little to be sure who owns the code
 THIN_LINES = 5
 THIN_CAP = 50
+
+# Old code counts less: a blamed line loses half its weight every 90 days, down to 0.2.
+RECENCY_HALF_LIFE_DAYS = 90
+RECENCY_FLOOR = 0.2
 
 
 def clock():
@@ -251,8 +257,24 @@ def is_bot(name, email, login):
     return "[bot]" in joined or "dependabot" in joined or "github-actions" in joined
 
 
-def blame_file(owner, repo, token, path, start, end, ref=None, timeout=12):
-    """Return {author_key: {"lines": n, "name", "email", "login"}} for lines start..end.
+def age_factor(date_text, now=None):
+    """How much a blamed line counts by the age of its commit: 1 when new, half every
+    RECENCY_HALF_LIFE_DAYS, never below RECENCY_FLOOR. No or bad date counts fully."""
+    if not date_text:
+        return 1.0
+    try:
+        when = datetime.fromisoformat(str(date_text).replace("Z", "+00:00"))
+    except ValueError:
+        return 1.0
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    days = max(0.0, ((now or datetime.now(timezone.utc)) - when).total_seconds() / 86400)
+    return max(RECENCY_FLOOR, 0.5 ** (days / RECENCY_HALF_LIFE_DAYS))
+
+
+def blame_file(owner, repo, token, path, start, end, ref=None, timeout=12, now=None):
+    """Return {author_key: {"lines": n, "weighted": w, "name", "email", "login"}} for lines
+    start..end, where weighted counts each line by the age of its commit.
     Uses the repository's default branch, or `ref` when a branch was chosen."""
     headers = {"Content-Type": "application/json"}
     if token:
@@ -286,7 +308,8 @@ def blame_file(owner, repo, token, path, start, end, ref=None, timeout=12):
         lo, hi = max(r["startingLine"], start), min(r["endingLine"], end)
         if lo > hi:
             continue
-        author = (r.get("commit") or {}).get("author") or {}
+        commit = r.get("commit") or {}
+        author = commit.get("author") or {}
         name = author.get("name") or ""
         email = (author.get("email") or "").lower()
         login = ((author.get("user") or {}).get("login") or "").lower()
@@ -295,8 +318,10 @@ def blame_file(owner, repo, token, path, start, end, ref=None, timeout=12):
         key = login or email
         if not key:
             continue
-        entry = owners.setdefault(key, {"lines": 0, "name": name or key, "email": email, "login": login})
+        entry = owners.setdefault(key, {"lines": 0, "weighted": 0.0, "name": name or key,
+                                        "email": email, "login": login})
         entry["lines"] += hi - lo + 1
+        entry["weighted"] += (hi - lo + 1) * age_factor(commit.get("authoredDate"), now)
     return owners
 
 
@@ -509,14 +534,15 @@ def route(req, host, pinecone_key, llm=None):
         authors = []
         for key, info in owners.items():
             cliq = match_cliq(info, people, linked_emails)
+            weighted = info.get("weighted", info["lines"])
             authors.append({"key": key, "login": info["login"], "email": info["email"],
-                            "lines": info["lines"], "cliq": cliq})
+                            "lines": info["lines"], "weighted": round(weighted, 1), "cliq": cliq})
             blamed_lines += info["lines"]
             merge_key = cliq or key
             cand = scores.setdefault(merge_key, {"key": key, "name": info["name"], "login": info["login"],
                                                  "email": info["email"], "cliq": cliq, "score": 0,
                                                  "files": []})
-            cand["score"] += info["lines"] * FILE_WEIGHTS[index]
+            cand["score"] += weighted * FILE_WEIGHTS[index]
             if files[index]["path"] not in cand["files"]:
                 cand["files"].append(files[index]["path"])
         debug_files.append({"path": files[index]["path"], "lines": files[index]["lines"],
@@ -543,6 +569,10 @@ def route(req, host, pinecone_key, llm=None):
                 cand["files"].append(hit["path"])
 
     ranked_all = sorted(scores.values(), key=lambda c: -c["score"])
+    for cand in ranked_all:
+        cand["score"] = round(cand["score"], 1)
+        if cand["score"] == int(cand["score"]):
+            cand["score"] = int(cand["score"])
     where = code_confidence(ai)
     thin = rate_candidates(ranked_all, where["percent"], blamed_lines)
     candidates = ranked_all[:MAX_CANDIDATES]

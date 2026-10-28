@@ -727,7 +727,7 @@ The original org has no tenant prefix (`canteen` instead of `o1a2b3c4d5-canteen`
 | `registry.py` | Encrypted list of orgs with reminders on |
 | `repos.py` | Encrypted repo records, index slots, GitHub webhooks, push signature check |
 | `quickml.py` | Calls Catalyst QuickML with a Zoho OAuth token (refresh-token flow), strips "thinking" text |
-| `tests/` | 156 offline unit tests |
+| `tests/` | 169 offline unit tests |
 | `ci/smoke_test.py` | Import check and a few live-free page checks, run before deploy |
 
 ### Endpoints
@@ -834,7 +834,7 @@ flowchart TD
     E --> F
     F --> G["3 CODEOWNERS<br/>(cached 10 min)"]
     G --> H["4 Blame top 3 files<br/>(GitHub GraphQL)"]
-    H --> I["5 Score authors:<br/>lines × weight 3/2/1<br/>+ 10 × weight per declared owner"]
+    H --> I["5 Score authors:<br/>lines × age × weight 3/2/1<br/>+ 10 × weight per declared owner"]
     I --> J["6 Map to Cliq users<br/>via people"]
     J --> K["7 Confidence per candidate<br/>min(where, who)"]
     K --> L["Top 5 candidates,<br/>files, note, questions, warnings"]
@@ -861,18 +861,31 @@ The AI gets the report and the 8 snippets (900 characters each, numbered `[0]`�
 The indexer fetches the first CODEOWNERS file it finds, parses rules like `/src/payments/ @alice`, and matches the picked files (last matching rule wins, like GitHub). Team owners (`@org/team`) are skipped. Cached 10 minutes per repo.
 
 ### 4. Blame
-GitHub GraphQL `blame(path:)` on the top 3 files, on the project's branch. Each range has a start line, end line and the commit's author (GitHub login, name, email).
+GitHub GraphQL `blame(path:)` on the top 3 files, on the project's branch. Each range has a start line, end line, the commit's author (GitHub login, name, email) and the date it was written (`authoredDate`).
 
 ### 5. Scoring
 Each file has a weight by rank: **3, 2, 1**. For every author:
 
 ```
-score = Σ (lines they wrote in the file × file weight)
+score = Σ (lines they wrote in the file × age factor × file weight)
       + Σ (10 × file weight) for each picked file they're a declared CODEOWNER of
 ```
 
-Example: `checkout.ts` (weight 3): Adesh 30 lines, Ravi 10. `cart.ts` (weight 2): Ravi 20.
+Example (all lines recent): `checkout.ts` (weight 3): Adesh 30 lines, Ravi 10. `cart.ts` (weight 2): Ravi 20.
 Adesh = 30 × 3 = 90. Ravi = 10 × 3 + 20 × 2 = 70. Adesh is first.
+
+**Age factor: recent code counts more.** The person who changed a line last week is a better owner than someone who wrote it two years ago. Each line counts by the age of its commit: in full when new, **half every 90 days** (`RECENCY_HALF_LIFE_DAYS`), never below **0.2** (`RECENCY_FLOOR`).
+
+| Age of the commit | Line counts as |
+|---|---|
+| This week | ≈ 1.0 |
+| 3 months | 0.5 |
+| 6 months | 0.25 |
+| 7 months or more | 0.2 |
+
+Example: in `checkout.ts`, Adesh wrote 30 lines two years ago and Ravi rewrote 15 lines last month. Adesh = 30 × 0.2 = 6, Ravi = 15 × 0.8 = 12, so Ravi comes first, though Adesh still has more lines.
+
+The thin-evidence check (fewer than 5 lines caps the share at 50%) still counts real lines, so old code isn't mistaken for little code. Commits without a date count in full.
 
 ### 6. Mapping authors to people
 An author is matched to a Cliq user through the `people` property, by GitHub login, by the login hidden in a `12345+login@users.noreply.github.com` email, or by commit email. Case is ignored. Unmatched authors stay on the list with their GitHub name, but can't be assigned. Up to 5 candidates (`MAX_CANDIDATES`) are returned.
@@ -1111,7 +1124,7 @@ An error inside an `if … else if …` chain is reported at the chain's first l
 - Ticket reads stop at 1000 per status; `/sweep` at 2000.
 - Extension properties have size limits, so very large `people` maps or many projects could hit them (not addressed).
 - The AI can be wrong; that's why there's a confidence check, routing notes, Not mine and the lead.
-- Blame shows who *last changed* a line, not who designed it. CODEOWNERS helps with that.
+- Blame shows who *last changed* a line, not who designed it. CODEOWNERS helps with that, and the age factor makes long-untouched code count less.
 - Flux cards fail in the sandbox because of the bot name.
 
 ---
@@ -1208,7 +1221,10 @@ Three things: semantic search (embeddings), ranking the found snippets and writi
 Catalyst QuickML (GLM-4.7-Flash) first, Groq `openai/gpt-oss-120b` as fallback. If both fail, routing uses search order.
 
 **Q: How is the owner scored?**
-Lines each author last changed in the top 3 files, times file weight 3/2/1, plus 10 × weight per declared CODEOWNER. Top 5 candidates are kept.
+Lines each author last changed in the top 3 files, times an age factor (half every 90 days, at least 0.2), times file weight 3/2/1, plus 10 × weight per declared CODEOWNER. Top 5 candidates are kept.
+
+**Q: Why does old code count less?**
+People move on and code changes hands. Whoever touched a line recently knows it best today. Old lines still count a little (0.2), so the original author isn't ignored.
 
 **Q: What is the two-part confidence?**
 Where (AI: high 90, medium 65, low 35, no AI 65) and who (the candidate's share of the scored code, capped at 50 when under 5 lines). Confidence is the lower. Below the admin's minimum (default 60), the team lead decides.
@@ -1262,7 +1278,7 @@ Only the first person to run `/repo`. After that, admins add other admins in Set
 ### Engineering
 
 **Q: How is the indexer deployed?**
-Pushing to `main` runs a GitHub Actions workflow: build the libraries for Python 3.13, run 156 unit tests and a smoke test, deploy with the Catalyst CLI, and check the live health endpoint. A failure stops the deploy.
+Pushing to `main` runs a GitHub Actions workflow: build the libraries for Python 3.13, run 169 unit tests and a smoke test, deploy with the Catalyst CLI, and check the live health endpoint. A failure stops the deploy.
 
 **Q: How did you test it without hitting real services?**
 The tests fake Pinecone, GitHub, Cliq and the AI, and block the network. Mutation testing (deliberately breaking code) was used to check the tests catch real bugs.
@@ -1304,7 +1320,7 @@ The Python indexer lives in `indexer/`. Its Python libraries are not committed; 
 ```mermaid
 flowchart LR
     P["Push to main<br/>(indexer/ changed)"] --> B["Build: pip install for<br/>Python 3.13, manylinux"]
-    B --> T["Unit tests<br/>(156, offline)"]
+    B --> T["Unit tests<br/>(169, offline)"]
     T --> S["Smoke test"]
     S --> C["Check settings<br/>(numeric project/org IDs)"]
     C --> D["catalyst deploy appsail"]

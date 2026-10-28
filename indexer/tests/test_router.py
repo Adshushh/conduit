@@ -12,10 +12,12 @@ def hit(path, lines="1-40", text="code"):
     return {"path": path, "lines": lines, "text": text, "score": 0.5}
 
 
-def blame_range(start, end, login="", email="", name="Dev"):
+def blame_range(start, end, login="", email="", name="Dev", date=None):
     user = {"login": login} if login else None
-    return {"startingLine": start, "endingLine": end,
-            "commit": {"author": {"name": name, "email": email, "user": user}}}
+    commit = {"author": {"name": name, "email": email, "user": user}}
+    if date:
+        commit["authoredDate"] = date
+    return {"startingLine": start, "endingLine": end, "commit": commit}
 
 
 def blame_payload(ranges, field="defaultBranchRef"):
@@ -167,6 +169,61 @@ class BlameFileTest(support.TestCase):
         self.assertIn("Could not resolve", str(ctx.exception))
 
 
+NOW = router.datetime(2026, 10, 1, tzinfo=router.timezone.utc)
+
+
+class AgeFactorTest(support.TestCase):
+    def test_new_code_counts_fully(self):
+        self.assertEqual(router.age_factor("2026-10-01T00:00:00Z", NOW), 1.0)
+
+    def test_half_after_the_half_life(self):
+        self.assertAlmostEqual(router.age_factor("2026-07-03T00:00:00Z", NOW), 0.5)
+
+    def test_quarter_after_two_half_lives(self):
+        self.assertAlmostEqual(router.age_factor("2026-04-04T00:00:00Z", NOW), 0.25)
+
+    def test_very_old_code_keeps_the_floor(self):
+        self.assertEqual(router.age_factor("2020-01-01T00:00:00Z", NOW), router.RECENCY_FLOOR)
+
+    def test_missing_or_bad_date_counts_fully(self):
+        self.assertEqual(router.age_factor(None, NOW), 1.0)
+        self.assertEqual(router.age_factor("", NOW), 1.0)
+        self.assertEqual(router.age_factor("yesterday", NOW), 1.0)
+
+    def test_future_date_counts_fully(self):
+        self.assertEqual(router.age_factor("2027-01-01T00:00:00Z", NOW), 1.0)
+
+    def test_date_without_zone(self):
+        self.assertAlmostEqual(router.age_factor("2026-07-03T00:00:00", NOW), 0.5)
+
+
+class BlameAgeTest(support.TestCase):
+    def blame(self, ranges):
+        with mock.patch.object(router.requests, "post", return_value=Response(200, blame_payload(ranges))) as post:
+            owners = router.blame_file("acme", "app", "tok", "src/a.py", 1, 100, now=NOW)
+        return owners, post
+
+    def test_query_asks_for_the_commit_date(self):
+        _, post = self.blame([blame_range(1, 10, login="alice")])
+        self.assertIn("authoredDate", post.call_args.kwargs["json"]["query"])
+
+    def test_recent_lines_outweigh_old_ones(self):
+        # Adesh wrote 30 lines two years ago, Ravi rewrote 15 last month
+        owners, _ = self.blame([blame_range(1, 30, login="adesh", date="2024-10-01T00:00:00Z"),
+                                blame_range(31, 45, login="ravi", date="2026-09-01T00:00:00Z")])
+        self.assertEqual(owners["adesh"]["lines"], 30)
+        self.assertAlmostEqual(owners["adesh"]["weighted"], 6.0)
+        self.assertEqual(owners["ravi"]["lines"], 15)
+        self.assertGreater(owners["ravi"]["weighted"], 11)
+        self.assertGreater(owners["ravi"]["weighted"], owners["adesh"]["weighted"])
+
+    def test_one_author_with_old_and_new_lines(self):
+        owners, _ = self.blame([blame_range(1, 10, login="alice", date="2026-10-01T00:00:00Z"),
+                                blame_range(11, 20, login="alice", date="2020-01-01T00:00:00Z")])
+        self.assertEqual(owners["alice"]["lines"], 20)
+        self.assertAlmostEqual(owners["alice"]["weighted"], 12.0)
+
+
 class RouteHelpers(support.TestCase):
     """route() with fake search and blame; no tests of its own."""
 
@@ -263,6 +320,33 @@ class RouteTest(RouteHelpers):
     def test_token_is_never_in_the_result(self):
         result = self.run_route({})
         self.assertNotIn("tok", str(result["debug"]["token"]))
+
+
+class RecencyRouteTest(RouteHelpers):
+    """route() scores by weighted lines but judges thin evidence by real lines."""
+
+    @staticmethod
+    def aged(lines, weighted, login):
+        return {"lines": lines, "weighted": weighted, "name": login, "login": login, "email": ""}
+
+    def test_recent_author_wins(self):
+        blames = {"src/a.py": {"adesh": self.aged(30, 6.0, "adesh"), "ravi": self.aged(15, 12.8, "ravi")}}
+        result = self.run_route(blames)
+        self.assertEqual([c["key"] for c in result["candidates"]], ["ravi", "adesh"])
+        scores = {c["key"]: c["score"] for c in result["candidates"]}
+        self.assertEqual(scores, {"ravi": 38.4, "adesh": 18})
+
+    def test_share_follows_the_weighted_score(self):
+        blames = {"src/a.py": {"adesh": self.aged(30, 2.5, "adesh"), "ravi": self.aged(10, 7.5, "ravi")}}
+        result = self.run_route(blames)
+        shares = {c["key"]: c["share"] for c in result["candidates"]}
+        self.assertEqual(shares, {"ravi": 75, "adesh": 25})
+
+    def test_old_code_is_not_thin_evidence(self):
+        # 40 real lines, all old: shares are not capped even though the weighted total is small
+        blames = {"src/a.py": {"adesh": self.aged(40, 8.0, "adesh")}}
+        result = self.run_route(blames)
+        self.assertEqual(result["candidates"][0]["share"], 100)
 
 
 class ConfidenceTest(RouteHelpers):
