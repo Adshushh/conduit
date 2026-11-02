@@ -119,6 +119,7 @@ def clipboard_command():
         (["xsel", "--clipboard", "--input"], True),
         (["pbcopy"], True),
         (["clip.exe"], True),
+        (["clip"], sys.platform == "win32"),
     ]
     for cmd, usable in candidates:
         if usable and shutil.which(cmd[0]):
@@ -127,7 +128,12 @@ def clipboard_command():
 
 
 def copy(text, cmd):
-    subprocess.run(cmd, input=text.encode("utf-8"), check=True)
+    if os.path.basename(cmd[0]).lower() in ("clip.exe", "clip"):
+        # clip.exe reads UTF-16 with a byte-order mark; plain UTF-8 turns arrows and emojis into junk
+        data = b"\xff\xfe" + text.encode("utf-16-le")
+    else:
+        data = text.encode("utf-8")
+    subprocess.run(cmd, input=data, check=True)
 
 
 def ask(prompt):
