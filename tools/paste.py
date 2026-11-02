@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRETS = os.path.join(ROOT, ".conduit-secrets")
@@ -113,6 +114,8 @@ def clipboard_command():
     override = os.environ.get("CONDUIT_CLIPBOARD_CMD")
     if override:
         return override.split()
+    if sys.platform == "win32":
+        return ["windows"]
     candidates = [
         (["wl-copy"], os.environ.get("WAYLAND_DISPLAY")),
         (["xclip", "-selection", "clipboard"], True),
@@ -127,7 +130,44 @@ def clipboard_command():
     return None
 
 
+def copy_windows(text):
+    """Put text on the Windows clipboard as Unicode, so arrows, dots and emojis survive."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = wintypes.LPVOID
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+    data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le") + b"\x00\x00"
+    handle = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+    pointer = kernel32.GlobalLock(handle)
+    ctypes.memmove(pointer, data, len(data))
+    kernel32.GlobalUnlock(handle)
+    for _ in range(20):  # another program may be holding the clipboard for a moment
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(0.05)
+    else:
+        raise OSError("the clipboard is busy; try again")
+    try:
+        user32.EmptyClipboard()
+        if not user32.SetClipboardData(13, handle):  # CF_UNICODETEXT
+            raise OSError("could not set the clipboard")
+    finally:
+        user32.CloseClipboard()
+
+
 def copy(text, cmd):
+    if cmd == ["windows"]:
+        copy_windows(text)
+        return
     if os.path.basename(cmd[0]).lower() in ("clip.exe", "clip"):
         # clip.exe reads UTF-16 with a byte-order mark; plain UTF-8 turns arrows and emojis into junk
         data = b"\xff\xfe" + text.encode("utf-16-le")
