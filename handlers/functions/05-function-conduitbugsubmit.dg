@@ -492,6 +492,11 @@ try
 	metaText = severity + "," + svcName + "," + originChat + "," + reporter + "," + escalateTo.replaceAll(",",";").replaceAll(" ","") + "," + remindHours;
 	meta = metaText.toList(",");
 	createResp = zoho.cliq.createRecord(dbName,{"ticketid":ticketId,"title":shortTitle,"status":firstStatus,"assignee":"unassigned","meta":metaText,"details":details});
+	// show what Cliq said, so a wrong field name, type or length is easy to spot
+	if(createResp == null || createResp.get("object") == null)
+	{
+		return {"text":"Couldn't save the ticket in conduittickets. Cliq said: " + createResp};
+	}
 	recordId = createResp.get("object").get("id").toString();
 	pendingNow = "";
 	if(qText != "")
@@ -499,11 +504,15 @@ try
 		pendingNow = "triage";
 	}
 	routeCreate = zoho.cliq.createRecord(routeDb,{"ticketrec":recordId,"candidates":compact.toString(),"declined":"","pending":pendingNow,"questions":qText,"reminders":0,"changedat":nowMs});
+	if(routeCreate == null || routeCreate.get("object") == null)
+	{
+		return {"text":"Couldn't save the routing record in conduitroutes. Cliq said: " + routeCreate};
+	}
 	routeId = routeCreate.get("object").get("id").toString();
 }
 catch (err)
 {
-	return {"text":"Couldn't save the ticket. Check that the conduittickets and conduitroutes databases exist with the right fields and are part of the extension."};
+	return {"text":"Couldn't save the ticket: " + err};
 }
 
 // Check whether this bug is already being tracked.
