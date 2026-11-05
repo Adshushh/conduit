@@ -50,7 +50,7 @@ if(argText != "")
 		}
 	}
 	// GitHub usernames keep the case they were typed in; commit emails are lowercased
-	github = parts.get(0);
+	github = parts.get(0).replaceAll("[<>]","");
 	if(github.startsWith("@"))
 	{
 		github = github.subString(1);
@@ -61,7 +61,7 @@ if(argText != "")
 	}
 	if(parts.size() > 1)
 	{
-		target = parts.get(1).toLowerCase();
+		target = parts.get(1).toLowerCase().replaceAll("[<>]","");
 	}
 }
 
