@@ -7,7 +7,7 @@ Two test repos hold Conduit's own code with a staged history (15 Oct – 4 Nov 2
 | `handlers` | `Adshushh/conduit-testrepo1` | Deluge handlers | Adesh |
 | `indexer` | `Adshushh/conduit-testrepo2` | Python indexer | Harshath |
 
-Both repos also have a `develop` branch where one file was reworked by someone else.
+Both repos also have a `develop` branch where one file was built in parallel by someone else, then `main` was merged in. Every commit is a real change: later authors add whole statements or blocks, bots only trim whitespace or bump versions.
 
 ## People in the history
 
@@ -57,7 +57,7 @@ Conduit first picks the files (search, then AI), then blames the matched lines. 
 | H13 | CODEOWNERS on a folder | 19 /sweep | handlers / Low | /sweep Continue does nothing | In /sweep I tick Tickets and click Continue. Nothing happens. | **Adesh** (wrote it); **Conduit** also listed (CODEOWNERS for commands) |
 | H14 | Recent edits in old file | 18 reminders | handlers / Medium | Unowned bug reminders are not grouped | The team lead gets one reminder message per unowned bug instead of one grouped message. | **Adesh** first, Conduit second |
 | H15 | Skipped files | (any) | — | — | Check H1's card: **Likely files** must never show `node_modules/…` or `generated/handlers-bundle.dg`. | Skipped folders and the 330 KB generated bundle are not indexed |
-| H16 | Other branch | 06 on `develop` | handlers / High | Accept button does nothing on a new bug card | Same as H1, after `/repo` → **Edit repo** → `handlers` → branch `develop`. | **Harshath** (reworked it on develop). Switch the branch back to blank afterwards. |
+| H16 | Other branch | 06 on `develop` | handlers / High | Accept button does nothing on a new bug card | Same as H1, after `/repo` → **Edit repo** → `handlers` → branch `develop`. | **Harshath** (built it on develop). Switch the branch back to blank afterwards. |
 
 ## Project `indexer` (lead: Harshath)
 
@@ -74,7 +74,7 @@ Conduit first picks the files (search, then AI), then blames the matched lines. 
 | I9 | Unlinked author, team owner ignored | ci/smoke_test.py | indexer / Low | Smoke test passes even when the privacy page is down | The deploy smoke test passed while /privacy returned an error. | **Needs an owner** → lead. `@Adshushh/devops` must **not** appear (team owners are ignored). |
 | I10 | Commit email + CODEOWNERS only | tests/test_router.py | indexer / Low | Router tests do not cover thin evidence | The router tests never check the 50% cap for fewer than 5 blamed lines. | Before linking: **Harshath** via CODEOWNERS (no blamed lines). Then `/link adesh@conduit-test.dev <Adesh's Cliq email>` and file again: **Adesh** first |
 | I11 | Bot commits ignored | tests/support.py | indexer / Low | Test helpers leave the network open | A test reached the real GitHub API because the network block in the test helpers did not apply. | **Harshath** only |
-| I12 | Other branch | tickets.py on `develop` | indexer / Medium | Duplicate check matches unrelated bugs | Same as I5, after Edit repo → branch `develop`. | **Conduit** (reworked it on develop) |
+| I12 | Other branch | tickets.py on `develop` | indexer / Medium | Duplicate check matches unrelated bugs | Same as I5, after Edit repo → branch `develop`. | **Conduit** (built it on develop) |
 | I13 | Skipped files | (any) | — | — | Check I4's card: Likely files must never show `venv/…` or `fixtures/blame_snapshot.py`. | Not indexed |
 
 ## Flow tests
