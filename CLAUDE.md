@@ -75,7 +75,7 @@ Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bun
 | 11 | `/bug` | Command |
 | 12 | `/link` | Command |
 | 13 | Report as bug | Message action |
-| 14, 15 | Desk widget | Tabs and view. Built like the Zoho dashboard example: Overview (leads and admins) has a carousel-image banner, small KPI cards, a stacked bar per project and severity (all four severities always sent so colours stay fixed, Cliq default palette), a weekly filed vs fixed trend (only with 4+ points), a status doughnut, a workload table and oldest-bug cards. List tabs have KPI cards and one card per ticket (severity icon, Open in Flux, max 25); empty tabs use the info view |
+| 14, 15 | Desk widget | Tabs and view. Built like the Zoho dashboard example: Overview (leads and admins) has a carousel-image banner, small KPI cards, a stacked bar per project and severity (all four severities always sent so colours stay fixed, Cliq default palette), a weekly filed vs fixed trend (only with 4+ points), a status doughnut, a workload table and oldest-bug cards. List tabs have KPI cards and one card per ticket (severity icon, Open in Flux, max 25); empty tabs are sections (picture, title, Report a bug). Do not use the info view (fails in this widget) or labels over 20 characters in percentage charts (the widget fails to load). Card descriptions show no line breaks |
 | 16 | — | Removed (was the `conduitdigest` daily digest). Delete the scheduler in Cliq |
 | 17 | Flux | Bot message handler |
 | 18 | Extension incoming webhook | Reminder logic, called by `/tick` |
