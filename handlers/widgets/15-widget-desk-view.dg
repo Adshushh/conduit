@@ -59,9 +59,128 @@ try
 	}
 	sevOrder = {"Blocker","High","Medium","Low"};
 
+	// ---------------------------------------------------------------- Test tabs (temporary)
+	// Each test tab shows one kind of element with sample data, to find what Cliq cannot draw.
+	testBtn = {{"label":"Open in Flux","type":"invoke.function","name":"conduitwidgetaction","id":"newbug"}};
+	if(tab == "tplain")
+	{
+		return {"type":"applet","data_type":"sections","sections":{{"id":"a","elements":{{"type":"title","text":"Plain test"},{"type":"text","text":"If you can read this, the view handler runs."}}}},"header":header};
+	}
+	if(tab == "tbanner")
+	{
+		tData = List();
+		tImg = Map();
+		tImg.put("url",assetBase + "desk-banner.png?v=2");
+		tData.add(tImg);
+		tEl = Map();
+		tEl.put("type","images");
+		tEl.put("data",tData);
+		tEl.put("style",{"view":"carousel","size":"large"});
+		return {"type":"applet","data_type":"sections","sections":{{"id":"a","elements":{tEl,{"type":"text","text":"Banner test"}}}},"header":header};
+	}
+	if(tab == "tkpi")
+	{
+		tCards = List();
+		tCard = Map();
+		tCard.put("title","🐞 12");
+		tCard.put("description","Open bugs");
+		tCards.add(tCard);
+		tCard = Map();
+		tCard.put("title","⏱ 4.2 h");
+		tCard.put("description","Median time to accept · 30 days");
+		tCards.add(tCard);
+		tEl = Map();
+		tEl.put("type","cards");
+		tEl.put("data",tCards);
+		tEl.put("style",{"view":"carousel","size":"small"});
+		return {"type":"applet","data_type":"sections","sections":{{"id":"a","elements":{{"type":"title","text":"KPI cards test"},tEl}}},"header":header};
+	}
+	if(tab == "tbar")
+	{
+		tSeries = List();
+		for each tSev in sevOrder
+		{
+			tVals = List();
+			tPoint = Map();
+			tPoint.put("label","handlers");
+			tPoint.put("value",2);
+			tVals.add(tPoint);
+			tPoint = Map();
+			tPoint.put("label","indexer");
+			tPoint.put("value",0);
+			tVals.add(tPoint);
+			tOne = Map();
+			tOne.put("category",tSev);
+			tOne.put("values",tVals);
+			tSeries.add(tOne);
+		}
+		tEl = Map();
+		tEl.put("type","graph");
+		tEl.put("styles",{"preview":"vertical_stacked_bar","x_axis":{"title":"Project"},"y_axis":{"title":"Open bugs"}});
+		tEl.put("data",tSeries);
+		return {"type":"applet","data_type":"sections","sections":{{"id":"a","elements":{{"type":"title","text":"Stacked bar test"},tEl}}},"header":header};
+	}
+	if(tab == "tdonut")
+	{
+		tVals = List();
+		tPoint = Map();
+		tPoint.put("label","Waiting to be accepted");
+		tPoint.put("value",3);
+		tVals.add(tPoint);
+		tPoint = Map();
+		tPoint.put("label","In progress");
+		tPoint.put("value",2);
+		tVals.add(tPoint);
+		tEl = Map();
+		tEl.put("type","percentage_chart");
+		tEl.put("styles",{"preview":"doughnut"});
+		tEl.put("data",tVals);
+		return {"type":"applet","data_type":"sections","sections":{{"id":"a","elements":{{"type":"title","text":"Doughnut test"},tEl}}},"header":header};
+	}
+	if(tab == "ttable")
+	{
+		tRow = Map();
+		tRow.put("Developer","Adesh");
+		tRow.put("Waiting","1");
+		tRow.put("In progress","2");
+		tRow.put("Fixed · 30 d","3");
+		tRow.put("Median accept","12 min");
+		tEl = Map();
+		tEl.put("type","table");
+		tEl.put("headers",{"Developer","Waiting","In progress","Fixed · 30 d","Median accept"});
+		tEl.put("rows",{tRow});
+		tEl.put("style",{"text_align":{"center","center","center","center","center"}});
+		return {"type":"applet","data_type":"sections","sections":{{"id":"a","elements":{{"type":"title","text":"Table test"},tEl}}},"header":header};
+	}
+	if(tab == "tcards")
+	{
+		tCards = List();
+		tCard = Map();
+		tCard.put("title","HANDLERS-1 · High");
+		tCard.put("description","Accept button does nothing\nhandlers · Waiting for you · 2 h");
+		tCard.put("icon_url",assetBase + "sev-high.png?v=2");
+		tCard.put("buttons",testBtn);
+		tCards.add(tCard);
+		tEl = Map();
+		tEl.put("type","cards");
+		tEl.put("data",tCards);
+		tEl.put("style",{"view":"gallery","size":"medium"});
+		return {"type":"applet","data_type":"sections","sections":{{"id":"a","elements":{{"type":"title","text":"Ticket cards test"},tEl}}},"header":header};
+	}
+	if(tab == "tinfo")
+	{
+		tInfo = Map();
+		tInfo.put("title","Info view test");
+		tInfo.put("description","If you can read this, the info view works.");
+		tInfo.put("image_url",assetBase + "desk-empty.png?v=2");
+		tInfo.put("button",{"label":"Report a bug","type":"invoke.function","name":"conduitwidgetaction","id":"newbug"});
+		return {"type":"applet","data_type":"info","info":tInfo,"header":header};
+	}
+	readStartMs = zoho.currenttime.toLong();
+
 	// Which statuses to read. Overview and Reported by me also need closed tickets.
 	statuses = {"Open","In progress","Needs info","Fixed"};
-	if(tab == "overview" || tab == "reported")
+	if(tab == "overview" || tab == "reported" || tab == "tread")
 	{
 		statuses = {"Open","In progress","Needs info","Fixed","Closed","Won't fix"};
 	}
@@ -217,6 +336,12 @@ try
 		}
 		rec.put("name",assigneeName);
 		rows.add(rec);
+	}
+
+	if(tab == "tread")
+	{
+		readMs = zoho.currenttime.toLong() - readStartMs;
+		return {"type":"applet","data_type":"sections","sections":{{"id":"a","elements":{{"type":"title","text":"Data test"},{"type":"text","text":"Read " + rows.size().toString() + " tickets in " + readMs.toString() + " ms."}}}},"header":header};
 	}
 
 	// ================================================================ Overview: the dashboard
