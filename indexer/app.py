@@ -62,7 +62,7 @@ Environment variables
                         Self Client, which then also needs Stratus.fileop.CREATE and
                         Stratus.fileop.READ (and ZohoCatalyst.buckets.objects.DELETE).
     BUCKET_TTL_DAYS     optional (or STRATUS_TTL_DAYS). Days screenshots are kept, default 90
-    BUCKET_PROJECT_ID   optional (or CATALYST_PROJECT_ID). The Catalyst project ID. Lets removing a project or /sweep delete its screenshots
+    CONDUIT_PROJECT_ID  optional (or BUCKET_PROJECT_ID, CATALYST_PROJECT_ID). The Catalyst project ID. Lets removing a project or /sweep delete its screenshots
                         right away instead of waiting for them to expire
 
 Runs on Zoho Catalyst AppSail (reads X_ZOHO_CATALYST_LISTEN_PORT) or any host
@@ -130,7 +130,8 @@ SHOTS = {
     # Catalyst refuses some variable names, so each setting has a second name to use instead
     "url": (os.environ.get("BUCKET_URL") or os.environ.get("STRATUS_URL") or "").strip().rstrip("/"),
     "ttl_days": int(os.environ.get("BUCKET_TTL_DAYS") or os.environ.get("STRATUS_TTL_DAYS") or 90),
-    "project_id": (os.environ.get("BUCKET_PROJECT_ID") or os.environ.get("CATALYST_PROJECT_ID") or "").strip(),
+    "project_id": (os.environ.get("CONDUIT_PROJECT_ID") or os.environ.get("BUCKET_PROJECT_ID")
+                   or os.environ.get("CATALYST_PROJECT_ID") or "").strip(),
     "api": os.environ.get("CATALYST_API_URL", "https://api.catalyst.zoho.com"),
     "token": _shots_token if os.environ.get("ZOHO_REFRESH_TOKEN") else None,
 }
