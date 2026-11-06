@@ -659,7 +659,7 @@ def flux_icon():
     return resp
 
 
-ASSETS = {"desk-banner.png", "sev-blocker.png", "sev-high.png", "sev-medium.png", "sev-low.png"}
+ASSETS = {"desk-banner.png", "desk-empty.png", "sev-blocker.png", "sev-high.png", "sev-medium.png", "sev-low.png"}
 
 
 @app.get("/assets/<name>")

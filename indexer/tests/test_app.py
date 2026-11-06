@@ -52,7 +52,7 @@ class HealthTest(AppTest):
         self.assertEqual(body["ai"], "off")
 
     def test_brand_assets(self):
-        for name in ("desk-banner.png", "sev-blocker.png", "sev-high.png", "sev-medium.png", "sev-low.png"):
+        for name in ("desk-banner.png", "desk-empty.png", "sev-blocker.png", "sev-high.png", "sev-medium.png", "sev-low.png"):
             resp = self.client.get(f"/assets/{name}")
             self.assertEqual(resp.status_code, 200, name)
             self.assertEqual(resp.mimetype, "image/png")
