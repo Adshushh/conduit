@@ -71,7 +71,7 @@ for each wanted in openStates
 	{
 		for each t in listResp.get("list")
 		{
-			meta = t.get("meta").toList();
+			meta = t.get("meta").toString().toList(",");
 			if(meta.size() >= 4 && meta.get(3).toLowerCase() == me)
 			{
 				byId.put(t.get("ticketid"),t);
@@ -140,7 +140,7 @@ if(ticket.size() == 0)
 recordId = ticket.get("id").toString();
 ticketId = ticket.get("ticketid");
 tTitle = ticket.get("title");
-tService = ticket.get("meta").toList().get(1);
+tService = ticket.get("meta").toString().toList(",").get(1);
 assignee = ifnull(ticket.get("assignee"),"unassigned");
 
 // Send to the assignee, else the team lead, else the first admin.

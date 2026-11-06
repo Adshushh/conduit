@@ -126,7 +126,7 @@ try
 	ownerList = List();
 	for each t in tickets
 	{
-		meta = t.get("meta").toList();
+		meta = t.get("meta").toString().toList(",");
 		if(meta.size() >= 4)
 		{
 			project = meta.get(1);
@@ -185,7 +185,7 @@ try
 		oldestId = "";
 		for each t in tickets
 		{
-			meta = t.get("meta").toList();
+			meta = t.get("meta").toString().toList(",");
 			status = t.get("status");
 			assignee = ifnull(t.get("assignee"),"unassigned").toString().toLowerCase();
 			key = status;
@@ -317,7 +317,7 @@ try
 			shown = shown + 1;
 			recId = t.get("id").toString();
 			ticketId = t.get("ticketid").toString();
-			meta = t.get("meta").toList();
+			meta = t.get("meta").toString().toList(",");
 			project = meta.get(1);
 			severity = meta.get(0);
 			status = t.get("status");

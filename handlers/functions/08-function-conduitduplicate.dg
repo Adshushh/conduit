@@ -20,7 +20,7 @@ ticketId = ticket.get("ticketid");
 status = ticket.get("status");
 tTitle = ticket.get("title");
 tDetails = ifnull(ticket.get("details"),"");
-meta = ticket.get("meta").toList();
+meta = ticket.get("meta").toString().toList(",");
 tSeverity = meta.get(0);
 tService = meta.get(1);
 reporter = meta.get(3);
@@ -88,7 +88,7 @@ if(op == "dupjoin")
 		return {"text":dId + " was closed in the meantime. Use *It's a different bug* to file yours."};
 	}
 	// add this reporter as a follower (meta field 7, separated by ;)
-	dMeta = dTicket.get("meta").toList();
+	dMeta = dTicket.get("meta").toString().toList(",");
 	if(dMeta.size() >= 6)
 	{
 		followers = "";

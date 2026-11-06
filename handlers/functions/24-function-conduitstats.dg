@@ -396,7 +396,7 @@ projectNums = Map();
 personNums = Map();
 for each t in tickets
 {
-	meta = t.get("meta").toList();
+	meta = t.get("meta").toString().toList(",");
 	if(meta.size() < 4)
 	{
 		continue;

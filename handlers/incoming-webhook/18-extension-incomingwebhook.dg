@@ -85,7 +85,7 @@ for each wanted in statusList
 				assignee = ifnull(t.get("assignee"),"unassigned");
 				tTitle = t.get("title");
 				tDetails = ifnull(t.get("details"),"");
-				meta = t.get("meta").toList();
+				meta = t.get("meta").toString().toList(",");
 				tSeverity = meta.get(0);
 				tService = meta.get(1);
 				originChat = meta.get(2);

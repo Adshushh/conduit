@@ -1020,7 +1020,7 @@ else if(formName == "ticketnote")
 	tTitle = ticket.get("title");
 	tDetails = ifnull(ticket.get("details"),"");
 	// meta: severity, project, chat, reporter, escalate to, reminder hours, followers
-	meta = ticket.get("meta").toList();
+	meta = ticket.get("meta").toString().toList(",");
 	// The stats record lives in meta field 8 as S:key=value;key=value
 	stMap = Map();
 	for each stPart in meta
