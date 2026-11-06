@@ -1428,6 +1428,31 @@ else if(formName == "ticketnote")
 				info "could not notify followers";
 			}
 		}
+		// Tell the team lead (or the admins) when someone else closes a bug as wont fix.
+		wfLeads = "";
+		wfLeadList = escalateTo.replaceAll(" ","").toLowerCase().toList(",");
+		for each wfLead in wfLeadList
+		{
+			if(wfLead != "" && wfLead != me)
+			{
+				if(wfLeads != "")
+				{
+					wfLeads = wfLeads + ",";
+				}
+				wfLeads = wfLeads + wfLead;
+			}
+		}
+		if(wfLeads != "")
+		{
+			try
+			{
+				zoho.cliq.postToBot(botName,{"text":"🚫 " + label + " in " + tService + " was closed as won't fix by " + myName + " (" + me + ").\n*Reason:* " + note,"userids":wfLeads});
+			}
+			catch (err)
+			{
+				info "could not notify the team lead";
+			}
+		}
 		// closed tickets no longer count as duplicates
 		try
 		{
