@@ -604,12 +604,16 @@ if(op == "pick")
 				memberMap = memberItem.toString().toMap();
 				memberEmail = ifnull(memberMap.get("email_id"),"").toString().toLowerCase();
 				memberName = "";
-				for each nameKey in {"display_name","name","first_name"}
+				for each nameKey in {"display_name","full_name","name","nick_name"}
 				{
 					if(memberName == "" && memberMap.get(nameKey) != null)
 					{
 						memberName = memberMap.get(nameKey).toString().trim();
 					}
+				}
+				if(memberName == "" && memberMap.get("first_name") != null)
+				{
+					memberName = (memberMap.get("first_name").toString() + " " + ifnull(memberMap.get("last_name"),"").toString()).trim();
 				}
 				if(memberName == "")
 				{

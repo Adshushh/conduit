@@ -1539,271 +1539,285 @@ else if(formName == "ticketnote")
 	}
 	else if(op == "forward" || op == "pick")
 	{
-		fwdRaw = ifnull(values.get("email"),"").toString().trim();
-		fwdText = fwdRaw;
-		if(fwdText.startsWith("["))
+		try
 		{
-			fwdList = fwdText.toJSONList();
-			fwdText = "";
-			if(fwdList.size() > 0)
+			// A people picker sends an email or a contact map; the Assign dropdown sends {label, value}.
+			fwdRaw = "";
+			fwdObj = values.get("email");
+			if(fwdObj != null)
 			{
-				fwdText = fwdList.get(0).toString().trim();
+				fwdRaw = fwdObj.toString().trim();
 			}
-		}
-		newAssignee = "";
-		if(fwdText.startsWith("{"))
-		{
-			fwdMap = fwdText.toMap();
-			for each fwdKey in {"email","email_id","emailid","mail"}
+			fwdText = fwdRaw;
+			if(fwdText.startsWith("["))
 			{
-				if(newAssignee == "" && fwdMap.get(fwdKey) != null)
+				fwdList = fwdText.toJSONList();
+				fwdText = "";
+				if(fwdList.size() > 0)
 				{
-					newAssignee = fwdMap.get(fwdKey).toString();
+					fwdText = fwdList.get(0).toString().trim();
 				}
 			}
-		}
-		else if(fwdText.contains("@"))
-		{
-			newAssignee = fwdText;
-		}
-		newAssignee = newAssignee.trim().toLowerCase();
-
-		if(!newAssignee.contains("@"))
-		{
-			return {"type":"form_error","text":"Couldn't read the email of the selected person (" + fwdRaw + ").","inputs":{"email":"Choose the person again"}};
-		}
-		fwdMember = false;
-		memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(newAssignee);
-		memberResp = invokeurl
-		[
-			url :memberUrl
-			type :GET
-			connection:"conduitcliq"
-			detailed:true
-		];
-		memberCode = memberResp.get("responseCode").toString();
-		if(memberCode != "200")
-		{
-			return {"type":"form_error","text":"Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection."};
-		}
-		memberList = List();
-		try
-		{
-			memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
-		}
-		catch (err)
-		{
-			memberList = List();
-		}
-		for each memberItem in memberList
-		{
-			memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
-			if(memberFound == newAssignee)
+			newAssignee = "";
+			if(fwdText.startsWith("{"))
 			{
-				fwdMember = true;
+				fwdMap = fwdText.toMap();
+				for each fwdKey in {"value","email","email_id","emailid","mail"}
+				{
+					if(newAssignee == "" && fwdMap.get(fwdKey) != null)
+					{
+						newAssignee = fwdMap.get(fwdKey).toString();
+					}
+				}
 			}
-		}
-		if(!fwdMember)
-		{
-			return {"type":"form_error","text":newAssignee + " isn't a member of this organization.","inputs":{"email":"Only members of this organization"}};
-		}
-		cardText = tcText;
-		openButtons = List();
-		openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		cardTitle = ticketId + " · Forwarded to you";
-		if(op == "pick")
-		{
-			cardTitle = ticketId + " · New bug for you";
-			cardText = cardText + "\n\n👤 Assigned to you by *" + myName + "*";
-		}
-		else
-		{
-			cardText = cardText + "\n\n↪️ Forwarded to you by *" + myName + "*";
-		}
-		if(note != "")
-		{
-			cardText = cardText + ": " + note;
-		}
-		delivered = true;
-		try
-		{
-			dmMsg = Map();
-			dmMsg.put("text",cardText);
-			dmMsg.put("slides",tcSlides);
-			dmMsg.put("card",{"title":cardTitle,"theme":"modern-inline"});
-			dmMsg.put("buttons",openButtons);
-			dmMsg.put("userids",newAssignee);
-			dmResp = zoho.cliq.postToBot(botName,dmMsg);
-			if(dmResp != null && dmResp.get("code") != null)
+			else if(fwdText.contains("@"))
+			{
+				newAssignee = fwdText;
+			}
+			newAssignee = newAssignee.trim().toLowerCase();
+
+			if(!newAssignee.contains("@"))
+			{
+				return {"type":"form_error","text":"Couldn't read the email of the selected person (" + fwdRaw + ").","inputs":{"email":"Choose the person again"}};
+			}
+			fwdMember = false;
+			memberUrl = "https://cliq.zoho.com/api/v2/users?status=active&limit=20&search=" + zoho.encryption.urlEncode(newAssignee);
+			memberResp = invokeurl
+			[
+				url :memberUrl
+				type :GET
+				connection:"conduitcliq"
+				detailed:true
+			];
+			memberCode = memberResp.get("responseCode").toString();
+			if(memberCode != "200")
+			{
+				return {"type":"form_error","text":"Couldn't check organization membership (Cliq said " + memberCode + "). An admin needs to re-authorize the conduitcliq connection."};
+			}
+			memberList = List();
+			try
+			{
+				memberList = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
+			}
+			catch (err)
+			{
+				memberList = List();
+			}
+			for each memberItem in memberList
+			{
+				memberFound = ifnull(memberItem.toString().toMap().get("email_id"),"").toString().toLowerCase();
+				if(memberFound == newAssignee)
+				{
+					fwdMember = true;
+				}
+			}
+			if(!fwdMember)
+			{
+				return {"type":"form_error","text":newAssignee + " isn't a member of this organization.","inputs":{"email":"Only members of this organization"}};
+			}
+			cardText = tcText;
+			openButtons = List();
+			openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			cardTitle = ticketId + " · Forwarded to you";
+			if(op == "pick")
+			{
+				cardTitle = ticketId + " · New bug for you";
+				cardText = cardText + "\n\n👤 Assigned to you by *" + myName + "*";
+			}
+			else
+			{
+				cardText = cardText + "\n\n↪️ Forwarded to you by *" + myName + "*";
+			}
+			if(note != "")
+			{
+				cardText = cardText + ": " + note;
+			}
+			delivered = true;
+			try
+			{
+				dmMsg = Map();
+				dmMsg.put("text",cardText);
+				dmMsg.put("slides",tcSlides);
+				dmMsg.put("card",{"title":cardTitle,"theme":"modern-inline"});
+				dmMsg.put("buttons",openButtons);
+				dmMsg.put("userids",newAssignee);
+				dmResp = zoho.cliq.postToBot(botName,dmMsg);
+				if(dmResp != null && dmResp.get("code") != null)
+				{
+					delivered = false;
+				}
+			}
+			catch (err)
 			{
 				delivered = false;
 			}
-		}
-		catch (err)
-		{
-			delivered = false;
-		}
-		if(!delivered)
-		{
-			return {"type":"form_error","text":newAssignee + " isn't a member of this organization, or Flux can't reach them.","inputs":{"email":"Not reachable through Flux"}};
-		}
-		zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":newAssignee});
-		if(op == "forward")
-		{
-			stMap.put("fw",(ifnull(stMap.get("fw"),"0").toString().toLong() + 1).toString());
-			// A lead forwarding a bug Conduit left to them counts as the lead choosing someone else.
-			if(ifnull(stMap.get("f"),"").toString() == "lead" && ifnull(stMap.get("pk"),"").toString() == "" && assignee == "unassigned")
+			if(!delivered)
 			{
-				stMap.put("pk","other");
+				return {"type":"form_error","text":newAssignee + " isn't a member of this organization, or Flux can't reach them.","inputs":{"email":"Not reachable through Flux"}};
 			}
-		}
-		// The lead picked in the Assign form: top candidate, someone else, or themselves.
-		if(op == "pick" && ifnull(stMap.get("pk"),"").toString() == "")
-		{
-			topEmail = "";
-			for each topCand in candList
+			zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":newAssignee});
+			if(op == "forward")
 			{
-				topCandEmail = ifnull(topCand.get("cliq"),"").toString().toLowerCase();
-				if(topEmail == "" && topCandEmail != "" && !declined.toList(",").contains(topCandEmail))
+				stMap.put("fw",(ifnull(stMap.get("fw"),"0").toString().toLong() + 1).toString());
+				// A lead forwarding a bug Conduit left to them counts as the lead choosing someone else.
+				if(ifnull(stMap.get("f"),"").toString() == "lead" && ifnull(stMap.get("pk"),"").toString() == "" && assignee == "unassigned")
 				{
-					topEmail = topCandEmail;
+					stMap.put("pk","other");
 				}
 			}
-			pickKind = "other";
-			if(newAssignee == topEmail)
+			// The lead picked in the Assign form: top candidate, someone else, or themselves.
+			if(op == "pick" && ifnull(stMap.get("pk"),"").toString() == "")
 			{
-				pickKind = "top";
-			}
-			else if(newAssignee == me)
-			{
-				pickKind = "self";
-			}
-			stMap.put("pk",pickKind);
-		}
-		// Save the stats record as meta field 8. Field 7 (followers) gets "-" when empty.
-		stText = "";
-		for each stKey in stMap.keys()
-		{
-			if(stText != "")
-			{
-				stText = stText + ";";
-			}
-			stText = stText + stKey + "=" + stMap.get(stKey).toString();
-		}
-		stMetaText = "";
-		stIndex = 0;
-		for each stPart in meta
-		{
-			if(stIndex < 7 && !stPart.startsWith("S:"))
-			{
-				stValue = stPart;
-				if(stIndex == 6 && stValue == "")
+				topEmail = "";
+				for each topCand in candList
 				{
-					stValue = "-";
+					topCandEmail = ifnull(topCand.get("cliq"),"").toString().toLowerCase();
+					if(topEmail == "" && topCandEmail != "" && !declined.toList(",").contains(topCandEmail))
+					{
+						topEmail = topCandEmail;
+					}
 				}
-				if(stIndex > 0)
+				pickKind = "other";
+				if(newAssignee == topEmail)
 				{
-					stMetaText = stMetaText + ",";
+					pickKind = "top";
 				}
-				stMetaText = stMetaText + stValue;
-				stIndex = stIndex + 1;
+				else if(newAssignee == me)
+				{
+					pickKind = "self";
+				}
+				stMap.put("pk",pickKind);
 			}
-		}
-		if(stIndex == 6)
-		{
-			stMetaText = stMetaText + ",-";
-			stIndex = 7;
-		}
-		if(stIndex == 7)
-		{
-			try
+			// Save the stats record as meta field 8. Field 7 (followers) gets "-" when empty.
+			stText = "";
+			for each stKey in stMap.keys()
 			{
-				zoho.cliq.updateRecord(dbName,recordId,{"meta":stMetaText + ",S:" + stText});
+				if(stText != "")
+				{
+					stText = stText + ";";
+				}
+				stText = stText + stKey + "=" + stMap.get(stKey).toString();
 			}
-			catch (err)
+			stMetaText = "";
+			stIndex = 0;
+			for each stPart in meta
 			{
-				info "stats not saved";
+				if(stIndex < 7 && !stPart.startsWith("S:"))
+				{
+					stValue = stPart;
+					if(stIndex == 6 && stValue == "")
+					{
+						stValue = "-";
+					}
+					if(stIndex > 0)
+					{
+						stMetaText = stMetaText + ",";
+					}
+					stMetaText = stMetaText + stValue;
+					stIndex = stIndex + 1;
+				}
 			}
-		}
-		if(routeId != "")
-		{
-			zoho.cliq.updateRecord(routeDb,routeId,{"pending":"","reminders":0,"changedat":nowMs});
-		}
-		outcome = "↪️ " + label + " forwarded to " + newAssignee + " by " + myName + ".";
-		if(op == "pick")
-		{
-			outcome = "👤 " + label + " was assigned to " + newAssignee + " by " + myName + ".";
-		}
-		if(note != "")
-		{
-			outcome = outcome + "\n*Comment:* " + note;
-		}
-		if(chat.get("id") != originChat)
-		{
-			outcomeMsg = {"text":outcome};
-			sent = true;
-			try
+			if(stIndex == 6)
 			{
-				notifyResp = zoho.cliq.postToChat(originChat,outcomeMsg);
-				if(notifyResp != null && notifyResp.get("code") != null)
+				stMetaText = stMetaText + ",-";
+				stIndex = 7;
+			}
+			if(stIndex == 7)
+			{
+				try
+				{
+					zoho.cliq.updateRecord(dbName,recordId,{"meta":stMetaText + ",S:" + stText});
+				}
+				catch (err)
+				{
+					info "stats not saved";
+				}
+			}
+			if(routeId != "")
+			{
+				zoho.cliq.updateRecord(routeDb,routeId,{"pending":"","reminders":0,"changedat":nowMs});
+			}
+			outcome = "↪️ " + label + " forwarded to " + newAssignee + " by " + myName + ".";
+			if(op == "pick")
+			{
+				outcome = "👤 " + label + " was assigned to " + newAssignee + " by " + myName + ".";
+			}
+			if(note != "")
+			{
+				outcome = outcome + "\n*Comment:* " + note;
+			}
+			if(chat.get("id") != originChat)
+			{
+				outcomeMsg = {"text":outcome};
+				sent = true;
+				try
+				{
+					notifyResp = zoho.cliq.postToChat(originChat,outcomeMsg);
+					if(notifyResp != null && notifyResp.get("code") != null)
+					{
+						sent = false;
+					}
+				}
+				catch (err)
 				{
 					sent = false;
 				}
-			}
-			catch (err)
-			{
-				sent = false;
-			}
-			if(!sent)
-			{
-				try
+				if(!sent)
 				{
-					outcomeMsg.put("userids",reporter);
-					zoho.cliq.postToBot(botName,outcomeMsg);
-				}
-				catch (err)
-				{
-					info "could not notify the reporter";
+					try
+					{
+						outcomeMsg.put("userids",reporter);
+						zoho.cliq.postToBot(botName,outcomeMsg);
+					}
+					catch (err)
+					{
+						info "could not notify the reporter";
+					}
 				}
 			}
-		}
-		editMsg = {"text":cardInfo + "\n\n↪️ *Forwarded to " + newAssignee + ".*","card":{"title":ticketId + " · Forwarded","theme":"modern-inline"},"slides":tcSlides};
-		if(op == "pick")
-		{
-			editMsg = {"text":cardInfo + "\n\n👤 *Assigned to " + newAssignee + ".*","card":{"title":ticketId + " · Assigned","theme":"modern-inline"},"slides":tcSlides};
-		}
-		// Refresh the card that opened this form so its buttons go away.
-		if(msgChat != "" && msgId != "")
-		{
-			editOk = false;
-			try
+			editMsg = {"text":cardInfo + "\n\n↪️ *Forwarded to " + newAssignee + ".*","card":{"title":ticketId + " · Forwarded","theme":"modern-inline"},"slides":tcSlides};
+			if(op == "pick")
 			{
-				editResp = zoho.cliq.editMessage(msgChat,msgId,editMsg,"conduitmsg");
-				if(editResp != null && editResp.get("status") == "success")
-				{
-					editOk = true;
-				}
+				editMsg = {"text":cardInfo + "\n\n👤 *Assigned to " + newAssignee + ".*","card":{"title":ticketId + " · Assigned","theme":"modern-inline"},"slides":tcSlides};
 			}
-			catch (err)
+			// Refresh the card that opened this form so its buttons go away.
+			if(msgChat != "" && msgId != "")
 			{
 				editOk = false;
-			}
-			if(!editOk)
-			{
 				try
 				{
-					zoho.cliq.editMessage(msgChat,msgId,{"text":editMsg.get("text")},"conduitmsg");
+					editResp = zoho.cliq.editMessage(msgChat,msgId,editMsg,"conduitmsg");
+					if(editResp != null && editResp.get("status") == "success")
+					{
+						editOk = true;
+					}
 				}
 				catch (err)
 				{
-					info "could not update the card";
+					editOk = false;
+				}
+				if(!editOk)
+				{
+					try
+					{
+						zoho.cliq.editMessage(msgChat,msgId,{"text":editMsg.get("text")},"conduitmsg");
+					}
+					catch (err)
+					{
+						info "could not update the card";
+					}
 				}
 			}
+			return {"text":outcome};
+	
 		}
-		return {"text":outcome};
+		catch (err)
+		{
+			return {"type":"form_error","text":"Something failed while assigning " + ticketId + ": " + err};
+		}
 	}
 	else if(op == "needinfo")
 	{
