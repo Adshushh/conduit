@@ -632,7 +632,11 @@ Shows the bug form. With one project the project field can be left blank.
 Prefills the bug form from a chat message: the title is the first sentence (≤ 80 characters), the description is the message (≤ 900) plus "Reported from a message by X in Y". Hidden fields carry the author and message so 05 can reply under it.
 
 #### 14, 15 Desk widget
-14 decides the tabs: **Overview** and **Needs an owner** for leads and admins; **Assigned to me** and **Reported by me** for everyone. 15 draws each tab: counts, a status bar chart, a severity doughnut, team workload, and ticket lists with **Open in Flux**. A ticket's age comes from its `BUG-yyMMddHHmmss` ID (old tickets) or the record's `created_time`.
+14 decides the tabs: **Overview** and **Needs an owner** for leads and admins; **Assigned to me** and **Reported by me** for everyone. 15 draws each tab in the logo's colours (charcoal, white, red):
+- **Overview** (leads see their projects, admins all): the Conduit Desk banner, a greeting with what needs attention, **Insights · last 7 days** tiles (open bugs, need an owner, Blockers open, filed this week with the trend against last week, resolved this week, median time to accept, and routed right first time for admins), a **trend line** of bugs filed and resolved per day over 14 days, doughnut charts by status and severity, team workload with load bars, and the three oldest open bugs as cards.
+- **Lists**: ticket cards grouped by severity, each with a severity icon, ID, project, status and age, and **Open in Flux**; friendly empty states.
+
+The banner and severity icons are PNGs served by the indexer at `/assets/<name>` (`indexer/assets/`). A ticket's filing time comes from its stats record (`c`), else the record's `created_time` in any format, else an old `BUG-yyMMddHHmmss` ID. If anything fails, Desk shows the reason instead of a blank page.
 
 #### 24 `conduitstats` (button function)
 The **Stats** button in Desk (15) calls 09, which checks the clicker is an admin or a lead and posts a **Conduit stats** card to their Flux chat with buttons `stats-p7`, `stats-p30`, `stats-p90` and `stats-pall`. Each click runs 24, which redraws the same card (`message_edit`) for that period. (An extension can have only one widget and four commands, so Stats lives on a card.) 24:
@@ -794,6 +798,7 @@ The original org has no tenant prefix (`canteen` instead of `o1a2b3c4d5-canteen`
 | `GET/POST /tick` | Run the reminders now (called by the cron) |
 | `GET /` | Health; shows which AI is configured |
 | `/privacy`, `/terms`, `/flux.png` | Legal pages and Flux's avatar |
+| `/assets/<name>` | Desk banner and severity icons (public, only the listed files) |
 
 Every call except `/`, the legal pages, `/register`, `/tick` and `/github/<key>` needs the org's secret in `X-Conduit-Secret`.
 

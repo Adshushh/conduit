@@ -49,6 +49,7 @@ Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bu
 | `GET/POST /tick` | Reminder ticks |
 | `GET /` | Health; shows the AI chain |
 | `/privacy`, `/terms` | Legal pages |
+| `GET /assets/<name>` | Desk banner and severity icons from `indexer/assets/` (whitelisted names only) |
 
 `/route` logs one line per call: `CONDUIT {"event":"route", …}`. It contains hits, the files picked, blame authors per file, matches, timings and warnings. The token is never logged. Warnings also appear on the ticket card as "Routing notes".
 

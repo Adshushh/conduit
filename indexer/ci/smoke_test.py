@@ -19,7 +19,7 @@ failures = []
 health = client.get("/")
 if health.status_code != 200 or health.get_json().get("ok") is not True:
     failures.append(f"GET / -> {health.status_code} {health.get_data(as_text=True)[:200]}")
-for path in ("/privacy", "/terms", "/flux.png"):
+for path in ("/privacy", "/terms", "/flux.png", "/assets/desk-banner.png"):
     resp = client.get(path)
     if resp.status_code != 200:
         failures.append(f"GET {path} -> {resp.status_code}")

@@ -1,19 +1,21 @@
-// Desk widget: the view.
+// Desk widget: the view. A dashboard for team leads and admins, ticket cards for everyone.
 dbName = "conduittickets";
 me = user.get("email").toLowerCase();
+myName = ifnull(user.get("first_name"),"").toString();
 tab = "assigned";
 if(target != null && target.containKey("id"))
 {
 	tab = target.get("id").toString();
 }
 nowMs = zoho.currenttime.toLong();
+dayMs = 86400000;
 header = {"title":"Desk","navigation":"new","buttons":{{"label":"Report a bug","type":"invoke.function","name":"conduitwidgetaction","id":"newbug"}}};
 // If anything below fails, show the reason in the widget instead of a blank error page.
 try
 {
-
 	admins = "";
 	services = Map();
+	assetBase = "";
 	try
 	{
 		p = zoho.cliq.extension.getProperties("admins");
@@ -26,41 +28,59 @@ try
 		{
 			services = p.get("services").toMap();
 		}
+		p = zoho.cliq.extension.getProperties("indexer");
+		if(p != null && p.get("indexer") != null)
+		{
+			assetBase = ifnull(p.get("indexer").toMap().get("url"),"").toString();
+		}
 	}
 	catch (err)
 	{
 		info "settings could not be read";
 	}
-	isAdmin = admins.toList(",").contains(me);
-	isLead = isAdmin;
+	if(assetBase != "")
+	{
+		assetBase = assetBase + "/assets/";
+	}
+	adminList = admins.toList(",");
+	isAdmin = adminList.contains(me);
+	leadProjects = List();
 	for each svcName in services.keys()
 	{
 		if(ifnull(services.get(svcName).get("teamlead"),"").toString().toLowerCase() == me)
 		{
-			isLead = true;
+			leadProjects.add(svcName);
 		}
 	}
+	isLead = (isAdmin || leadProjects.size() > 0);
 	// Admins and team leads also get a Stats button, which sends the stats card to Flux.
 	if(isLead)
 	{
 		header = {"title":"Desk","navigation":"new","buttons":{{"label":"Report a bug","type":"invoke.function","name":"conduitwidgetaction","id":"newbug"},{"label":"Stats","type":"invoke.function","name":"conduitwidgetaction","id":"stats"}}};
 	}
-	sevIcon = {"Blocker":"🔴","High":"🟠","Medium":"🟡","Low":"⚪"};
 
-	statuses = {"Open","In progress","Needs info","Fixed"};
+	// Brand palette, taken from the logo: charcoal, white and the red dot, with greys in between.
+	cRed = "#E53935";
+	cCoral = "#FF8A80";
+	cSlate = "#78909C";
+	cMist = "#B0BEC5";
+	cStone = "#9E9E9E";
+	sevOrder = {"Blocker","High","Medium","Low"};
+	sevEmoji = {"Blocker":"🔴","High":"🟠","Medium":"🟡","Low":"⚪"};
+	sevColor = {"Blocker":"#E53935","High":"#FF8A80","Medium":"#78909C","Low":"#B0BEC5"};
+
+	openStatuses = {"Open","In progress","Needs info","Fixed"};
+	statuses = openStatuses;
 	if(tab == "overview")
 	{
 		statuses = {"Open","In progress","Needs info","Fixed","Closed","Won't fix"};
 	}
+
+	// Read every matching record, 100 at a time. Records are kept once by id, and reading
+	// stops when a page is short or brings nothing new.
 	tickets = List();
-	doneCount = 0;
 	for each st in statuses
 	{
-		// Read every matching record, 100 at a time. Records are kept once by id, and reading
-		// stops when a page is short or brings nothing new.
-		resp = Map();
-		resp.put("status","SUCCESS");
-		pagedList = List();
 		pagedIds = List();
 		pagedMore = true;
 		for each pagedNo in {1,2,3,4,5,6,7,8,9,10}
@@ -85,7 +105,7 @@ try
 						if(!pagedIds.contains(pagedId))
 						{
 							pagedIds.add(pagedId);
-							pagedList.add(pagedRec);
+							tickets.add(pagedRec);
 							pagedAdded = pagedAdded + 1;
 						}
 					}
@@ -97,308 +117,623 @@ try
 				else
 				{
 					pagedMore = false;
-					if(pagedNo == 1)
+				}
+			}
+		}
+	}
+
+	// One tidy record per ticket: fields from meta, the stats record and when it was filed.
+	rows = List();
+	for each t in tickets
+	{
+		meta = t.get("meta").toString().toList(",");
+		if(meta.size() < 4)
+		{
+			continue;
+		}
+		rec = Map();
+		rec.put("id",t.get("id").toString());
+		rec.put("ticketid",t.get("ticketid").toString());
+		rec.put("title",ifnull(t.get("title"),"").toString());
+		rec.put("status",t.get("status").toString());
+		rec.put("assignee",ifnull(t.get("assignee"),"unassigned").toString().toLowerCase());
+		rec.put("severity",meta.get(0));
+		rec.put("project",meta.get(1));
+		rec.put("reporter",meta.get(3).toLowerCase());
+		followers = "";
+		if(meta.size() > 6 && meta.get(6) != "-")
+		{
+			followers = meta.get(6).toLowerCase();
+		}
+		rec.put("followers",followers);
+		stMap = Map();
+		for each stPart in meta
+		{
+			if(stPart.startsWith("S:"))
+			{
+				stPairs = stPart.subString(2).toList(";");
+				for each stPair in stPairs
+				{
+					if(stPair.contains("="))
 					{
-						resp.put("status","FAILURE");
+						stMap.put(stPair.getPrefix("="),stPair.getSuffix("="));
 					}
 				}
 			}
 		}
-		resp.put("list",pagedList);
-		if(resp.get("status") != null && resp.get("status").equalsIgnoreCase("SUCCESS"))
+		rec.put("stats",stMap);
+		createdMs = 0;
+		stCreated = ifnull(stMap.get("c"),"").toString();
+		tId = rec.get("ticketid");
+		try
 		{
-			for each t in resp.get("list")
+			createdText = ifnull(t.get("created_time"),"").toString().trim();
+			if(stCreated.matches("[0-9]{13}"))
 			{
-				if(st == "Closed" || st == "Won't fix")
-				{
-					doneCount = doneCount + 1;
-				}
-				else
-				{
-					tickets.add(t);
-				}
+				createdMs = stCreated.toLong();
+			}
+			else if(tId.startsWith("BUG-") && tId.length() == 16)
+			{
+				createdMs = tId.subString(4).toTime("yyMMddHHmmss").toLong();
+			}
+			else if(createdText.matches("[0-9]{13}"))
+			{
+				createdMs = createdText.toLong();
+			}
+			else if(createdText.matches("[0-9]{10}"))
+			{
+				createdMs = createdText.toLong() * 1000;
+			}
+			else if(createdText != "")
+			{
+				createdMs = createdText.toTime().toLong();
 			}
 		}
-	}
-
-	assignedList = List();
-	reportedList = List();
-	ownerList = List();
-	for each t in tickets
-	{
-		meta = t.get("meta").toString().toList(",");
-		if(meta.size() >= 4)
+		catch (err)
 		{
-			project = meta.get(1);
-			reporter = meta.get(3);
-			followers = "";
-			if(meta.size() > 6)
-			{
-				followers = meta.get(6);
-			}
-			if(followers == "-")
-			{
-				followers = "";
-			}
-			assignee = ifnull(t.get("assignee"),"unassigned").toString().toLowerCase();
-			status = t.get("status");
-			if(assignee == me)
-			{
-				assignedList.add(t);
-			}
-			if(reporter == me || followers.toList(";").contains(me))
-			{
-				reportedList.add(t);
-			}
-			if(assignee == "unassigned" && status == "Open")
-			{
-				lead = "";
-				svc = services.get(project);
-				if(svc != null)
-				{
-					lead = ifnull(svc.get("teamlead"),"").toString().toLowerCase();
-				}
-				if(isAdmin || lead == me)
-				{
-					ownerList.add(t);
-				}
-			}
+			createdMs = 0;
 		}
-	}
-	summary = assignedList.size() + " assigned · " + reportedList.size() + " reported";
-	if(isLead)
-	{
-		summary = summary + " · " + ownerList.size() + " need an owner";
+		rec.put("created",createdMs);
+		rows.add(rec);
 	}
 
+	nowText = "just now";
+
+	// ---------------------------------------------------------------- Overview: the dashboard
 	if(tab == "overview")
 	{
 		if(!isLead)
 		{
-			return {"type":"applet","data_type":"sections","sections":{{"id":"none","elements":{{"type":"text","text":"The overview is for team leads and admins."}}}},"header":header};
+			return {"type":"applet","data_type":"sections","sections":{{"id":"none","elements":{{"type":"title","text":"Overview is for team leads and admins"},{"type":"subtext","text":"Your bugs are under Assigned to me and Reported by me."}}}},"header":header};
 		}
-		byStatus = {"Needs an owner":0,"Waiting":0,"In progress":0,"Needs info":0,"Fixed":0};
-		bySeverity = {"Blocker":0,"High":0,"Medium":0,"Low":0};
-		workload = Map();
-		weekCount = 0;
-		oldestMins = 0;
-		oldestId = "";
-		for each t in tickets
+		openCount = 0;
+		needOwner = 0;
+		blockersOpen = 0;
+		filedWeek = 0;
+		filedPrev = 0;
+		resolvedWeek = 0;
+		acceptList = List();
+		directDone = 0;
+		directRight = 0;
+		byStatus = Map();
+		for each stName in {"Needs an owner","Waiting","In progress","Needs info","Fixed"}
 		{
-			meta = t.get("meta").toString().toList(",");
-			status = t.get("status");
-			assignee = ifnull(t.get("assignee"),"unassigned").toString().toLowerCase();
-			key = status;
+			byStatus.put(stName,0);
+		}
+		bySeverity = Map();
+		for each sevName in sevOrder
+		{
+			bySeverity.put(sevName,0);
+		}
+		filedDay = Map();
+		resolvedDay = Map();
+		for each dayNo in {0,1,2,3,4,5,6,7,8,9,10,11,12,13}
+		{
+			filedDay.put(dayNo.toString(),0);
+			resolvedDay.put(dayNo.toString(),0);
+		}
+		workload = Map();
+		oldest = List();
+		for each row in rows
+		{
+			// leads see their own projects; admins see everything
+			if(!isAdmin && !leadProjects.contains(row.get("project")))
+			{
+				continue;
+			}
+			status = row.get("status");
+			assignee = row.get("assignee");
+			stMap = row.get("stats");
+			createdMs = row.get("created").toLong();
+			ageMs = nowMs - createdMs;
+			isOpen = openStatuses.contains(status);
+			if(createdMs > 0 && ageMs <= 7 * dayMs)
+			{
+				filedWeek = filedWeek + 1;
+			}
+			if(createdMs > 0 && ageMs > 7 * dayMs && ageMs <= 14 * dayMs)
+			{
+				filedPrev = filedPrev + 1;
+			}
+			if(createdMs > 0 && ageMs < 14 * dayMs)
+			{
+				dayKey = (13 - (ageMs / dayMs).toLong()).toString();
+				filedDay.put(dayKey,filedDay.get(dayKey).toLong() + 1);
+			}
+			endText = ifnull(stMap.get("e"),"").toString();
+			if(endText.matches("[0-9]{13}"))
+			{
+				endAge = nowMs - endText.toLong();
+				if(endAge <= 7 * dayMs)
+				{
+					resolvedWeek = resolvedWeek + 1;
+				}
+				if(endAge < 14 * dayMs)
+				{
+					endKey = (13 - (endAge / dayMs).toLong()).toString();
+					resolvedDay.put(endKey,resolvedDay.get(endKey).toLong() + 1);
+				}
+			}
+			acceptText = ifnull(stMap.get("a"),"").toString();
+			if(acceptText.matches("[0-9]{13}") && createdMs > 0 && nowMs - acceptText.toLong() <= 7 * dayMs)
+			{
+				acceptList.add(((acceptText.toLong() - createdMs) / 60000).toLong());
+			}
+			// routed right first time: sent straight to a developer who took it with no hand-offs
+			if(isAdmin && ifnull(stMap.get("v"),"").toString() == "direct" && createdMs > 0 && ageMs <= 7 * dayMs)
+			{
+				moves = ifnull(stMap.get("nm"),"0").toString().toLong() + ifnull(stMap.get("fw"),"0").toString().toLong() + ifnull(stMap.get("rm"),"0").toString().toLong();
+				accepted = acceptText != "";
+				if(accepted || moves > 0)
+				{
+					directDone = directDone + 1;
+					if(accepted && moves == 0 && ifnull(stMap.get("by"),"").toString() == ifnull(stMap.get("f"),"").toString())
+					{
+						directRight = directRight + 1;
+					}
+				}
+			}
+			if(!isOpen)
+			{
+				continue;
+			}
+			openCount = openCount + 1;
+			stKey = status;
 			if(status == "Open" && assignee == "unassigned")
 			{
-				key = "Needs an owner";
+				stKey = "Needs an owner";
+				needOwner = needOwner + 1;
 			}
 			else if(status == "Open")
 			{
-				key = "Waiting";
+				stKey = "Waiting";
 			}
-			if(byStatus.get(key) != null)
+			if(byStatus.get(stKey) != null)
 			{
-				byStatus.put(key,byStatus.get(key).toLong() + 1);
+				byStatus.put(stKey,byStatus.get(stKey).toLong() + 1);
 			}
-			if(meta.size() > 0 && bySeverity.get(meta.get(0)) != null)
+			if(bySeverity.get(row.get("severity")) != null)
 			{
-				bySeverity.put(meta.get(0),bySeverity.get(meta.get(0)).toLong() + 1);
+				bySeverity.put(row.get("severity"),bySeverity.get(row.get("severity")).toLong() + 1);
+			}
+			if(row.get("severity") == "Blocker")
+			{
+				blockersOpen = blockersOpen + 1;
 			}
 			if(assignee != "unassigned")
 			{
-				w = workload.get(assignee);
-				if(w == null)
+				load = workload.get(assignee);
+				if(load == null)
 				{
-					w = {"open":0,"progress":0};
+					load = Map();
+					load.put("waiting",0);
+					load.put("progress",0);
 				}
 				if(status == "In progress")
 				{
-					w.put("progress",w.get("progress").toLong() + 1);
+					load.put("progress",load.get("progress").toLong() + 1);
 				}
 				else
 				{
-					w.put("open",w.get("open").toLong() + 1);
+					load.put("waiting",load.get("waiting").toLong() + 1);
 				}
-				workload.put(assignee,w);
+				workload.put(assignee,load);
 			}
-			try
+			// keep the three oldest open bugs
+			if(createdMs > 0)
 			{
-				ticketId = t.get("ticketid").toString();
-				createdMs = ticketId.subString(4).toTime("yyMMddHHmmss").toLong();
-				mins = ((nowMs - createdMs) / 60000).toLong();
-				if(mins <= 10080)
+				placed = false;
+				newOldest = List();
+				for each old in oldest
 				{
-					weekCount = weekCount + 1;
+					if(!placed && createdMs < old.get("created").toLong())
+					{
+						newOldest.add(row);
+						placed = true;
+					}
+					newOldest.add(old);
 				}
-				if(mins > oldestMins)
+				if(!placed)
 				{
-					oldestMins = mins;
-					oldestId = ticketId;
+					newOldest.add(row);
 				}
-			}
-			catch (err)
-			{
-				info "skipped a ticket id";
+				oldest = List();
+				for each kept in newOldest
+				{
+					if(oldest.size() < 3)
+					{
+						oldest.add(kept);
+					}
+				}
 			}
 		}
-		oldestText = "—";
-		if(oldestId != "")
+
+		sections = List();
+		// banner
+		if(assetBase != "")
 		{
-			if(oldestMins < 60)
+			bannerEl = Map();
+			bannerEl.put("type","images");
+			bannerEl.put("style",{"view":"gallery","size":"large"});
+			bannerEl.put("data",{{"url":assetBase + "desk-banner.png","description":"Conduit Desk"}});
+			sections.add({"id":"banner","elements":{bannerEl}});
+		}
+		// greeting
+		hourNow = zoho.currenttime.toString("HH").toLong();
+		greet = "Good evening";
+		if(hourNow < 12)
+		{
+			greet = "Good morning";
+		}
+		else if(hourNow < 17)
+		{
+			greet = "Good afternoon";
+		}
+		if(myName != "")
+		{
+			greet = greet + ", " + myName;
+		}
+		headline = "Everything is under control. No bug is waiting for an owner.";
+		if(blockersOpen > 0 && needOwner > 0)
+		{
+			headline = "🔥 *" + blockersOpen.toString() + " Blocker open* and 👥 *" + needOwner.toString() + " bug(s) need an owner*.";
+		}
+		else if(blockersOpen > 0)
+		{
+			headline = "🔥 *" + blockersOpen.toString() + " Blocker open*. Keep an eye on it.";
+		}
+		else if(needOwner > 0)
+		{
+			headline = "👥 *" + needOwner.toString() + " bug(s) need an owner*. Assign them from Needs an owner.";
+		}
+		scopeText = "All projects";
+		if(!isAdmin)
+		{
+			scopeText = "";
+			for each lp in leadProjects
 			{
-				oldestText = oldestId + " (" + oldestMins + " min)";
+				if(scopeText != "")
+				{
+					scopeText = scopeText + ", ";
+				}
+				scopeText = scopeText + lp;
 			}
-			else if(oldestMins < 1440)
+		}
+		sections.add({"id":"greeting","elements":{{"type":"title","text":greet},{"type":"text","text":headline},{"type":"subtext","text":scopeText + " · updated " + nowText}}});
+
+		// insights
+		trendText = "same as last week";
+		if(filedWeek > filedPrev)
+		{
+			trendText = "▲ " + (filedWeek - filedPrev).toString() + " vs last week";
+		}
+		else if(filedWeek < filedPrev)
+		{
+			trendText = "▼ " + (filedPrev - filedWeek).toString() + " vs last week";
+		}
+		acceptShown = "—";
+		if(acceptList.size() > 0)
+		{
+			acceptSorted = acceptList.sort(true);
+			medianMins = acceptSorted.get((acceptSorted.size() / 2).toLong()).toLong();
+			if(medianMins < 60)
 			{
-				oldestText = oldestId + " (" + (oldestMins / 60).toLong() + " h)";
+				acceptShown = medianMins.toString() + " min";
+			}
+			else if(medianMins < 2880)
+			{
+				acceptShown = (medianMins.toDecimal() / 60).round(1).toString() + " h";
 			}
 			else
 			{
-				oldestText = oldestId + " (" + (oldestMins / 1440).toLong() + " d)";
+				acceptShown = (medianMins.toDecimal() / 1440).round(1).toString() + " d";
 			}
 		}
-		sections = List();
-		sections.add({"id":"numbers","elements":{{"type":"title","text":"At a glance"},{"type":"fields","data":{{"Open tickets":tickets.size().toString()},{"Need an owner":byStatus.get("Needs an owner").toString()},{"Reported this week":weekCount.toString()},{"Resolved":doneCount.toString()},{"Oldest open":oldestText}}}}});
-		statusValues = List();
-		for each k in byStatus.keys()
+		tiles = List();
+		tiles.add({"🐞 Open bugs":openCount.toString()});
+		tiles.add({"👥 Need an owner":needOwner.toString()});
+		tiles.add({"🔥 Blockers open":blockersOpen.toString()});
+		tiles.add({"📥 Filed this week":filedWeek.toString() + "  (" + trendText + ")"});
+		tiles.add({"✅ Resolved this week":resolvedWeek.toString()});
+		tiles.add({"⏱ Median time to accept":acceptShown});
+		if(isAdmin)
 		{
-			statusValues.add({"label":k,"value":byStatus.get(k)});
-		}
-		sections.add({"id":"status","elements":{{"type":"title","text":"Open tickets by status"},{"type":"graph","styles":{"preview":"vertical_bar","y_axis":{"title":"tickets"}},"data":{{"category":"Status","values":statusValues}}}}});
-		sevData = List();
-		for each k in bySeverity.keys()
-		{
-			if(bySeverity.get(k).toLong() > 0)
+			rightText = "—";
+			if(directDone > 0)
 			{
-				sevData.add({"label":sevIcon.get(k) + " " + k,"value":bySeverity.get(k)});
+				rightText = ((directRight * 100).toDecimal() / directDone).round(0).toLong().toString() + "%  (" + directRight.toString() + " of " + directDone.toString() + ")";
+			}
+			tiles.add({"🎯 Routed right first time":rightText});
+		}
+		tilesEl = Map();
+		tilesEl.put("type","fields");
+		tilesEl.put("data",tiles);
+		tilesEl.put("style",{"short":true});
+		sections.add({"id":"insights","elements":{{"type":"title","text":"Insights · last 7 days"},tilesEl}});
+
+		// trend: filed and resolved per day
+		filedValues = List();
+		resolvedValues = List();
+		for each dayNo in {0,1,2,3,4,5,6,7,8,9,10,11,12,13}
+		{
+			dayLabel = zoho.currentdate.subDay(13 - dayNo).toString("dd MMM");
+			filedValues.add({"label":dayLabel,"value":filedDay.get(dayNo.toString())});
+			resolvedValues.add({"label":dayLabel,"value":resolvedDay.get(dayNo.toString())});
+		}
+		trendEl = Map();
+		trendEl.put("type","graph");
+		trendEl.put("styles",{"preview":"trend","x_axis":{"title":"Day"},"y_axis":{"title":"Bugs"}});
+		trendEl.put("data",{{"category":"Filed","values":filedValues,"color":cRed},{"category":"Resolved","values":resolvedValues,"color":cSlate}});
+		sections.add({"id":"trend","elements":{{"type":"title","text":"Bug trend · last 14 days"},trendEl}});
+
+		// open bugs by status and by severity
+		statusData = List();
+		statusColors = {"Needs an owner":"#E53935","Waiting":"#FF8A80","In progress":"#78909C","Needs info":"#B0BEC5","Fixed":"#9E9E9E"};
+		for each stName in byStatus.keys()
+		{
+			if(byStatus.get(stName).toLong() > 0)
+			{
+				statusData.add({"label":stName,"value":byStatus.get(stName),"color":statusColors.get(stName)});
 			}
 		}
-		if(sevData.size() > 0)
+		sevData = List();
+		for each sevName in sevOrder
 		{
-			sections.add({"id":"severity","elements":{{"type":"title","text":"Open tickets by severity"},{"type":"percentage_chart","styles":{"preview":"doughnut"},"data":sevData}}});
+			if(bySeverity.get(sevName).toLong() > 0)
+			{
+				sevData.add({"label":sevName,"value":bySeverity.get(sevName),"color":sevColor.get(sevName)});
+			}
 		}
+		if(statusData.size() > 0)
+		{
+			sections.add({"id":"status","elements":{{"type":"title","text":"Open bugs by status"},{"type":"percentage_chart","styles":{"preview":"doughnut"},"data":statusData}}});
+			sections.add({"id":"severity","elements":{{"type":"title","text":"Open bugs by severity"},{"type":"percentage_chart","styles":{"preview":"semi_doughnut"},"data":sevData}}});
+		}
+		else
+		{
+			sections.add({"id":"status","elements":{{"type":"title","text":"No open bugs 🎉"},{"type":"subtext","text":"Every reported bug is fixed or closed."}}});
+		}
+
+		// team workload
 		if(workload.size() > 0)
 		{
-			rows = List();
+			loadRows = List();
 			for each dev in workload.keys()
 			{
-				w = workload.get(dev);
-				rows.add({"Developer":dev,"Waiting":w.get("open").toString(),"In progress":w.get("progress").toString()});
+				load = workload.get(dev);
+				total = load.get("waiting").toLong() + load.get("progress").toLong();
+				bar = "";
+				for each barStep in {1,2,3,4,5,6,7,8,9,10}
+				{
+					if(barStep <= total)
+					{
+						bar = bar + "▰";
+					}
+				}
+				if(total > 10)
+				{
+					bar = bar + " +";
+				}
+				loadRow = Map();
+				loadRow.put("Developer",dev.getPrefix("@"));
+				loadRow.put("Waiting",load.get("waiting").toString());
+				loadRow.put("In progress",load.get("progress").toString());
+				loadRow.put("Load",bar);
+				if(loadRows.size() < 20)
+				{
+					loadRows.add(loadRow);
+				}
 			}
-			sections.add({"id":"team","elements":{{"type":"title","text":"Team workload"},{"type":"table","headers":{"Developer","Waiting","In progress"},"rows":rows}}});
+			loadEl = Map();
+			loadEl.put("type","table");
+			loadEl.put("headers",{"Developer","Waiting","In progress","Load"});
+			loadEl.put("rows",loadRows);
+			loadEl.put("style",{"width":{"34","16","20","30"},"text_align":{"left","center","center","left"}});
+			sections.add({"id":"team","elements":{{"type":"title","text":"Team workload"},loadEl}});
+		}
+
+		// the oldest open bugs, as cards
+		if(oldest.size() > 0)
+		{
+			oldNo = 0;
+			for each old in oldest
+			{
+				oldNo = oldNo + 1;
+				ageMins = ((nowMs - old.get("created").toLong()) / 60000).toLong();
+				ageText = ageMins.toString() + " min";
+				if(ageMins >= 1440)
+				{
+					ageText = (ageMins / 1440).toLong().toString() + " d";
+				}
+				else if(ageMins >= 60)
+				{
+					ageText = (ageMins / 60).toLong().toString() + " h";
+				}
+				ownerText = old.get("assignee");
+				if(ownerText == "unassigned")
+				{
+					ownerText = "no owner yet";
+				}
+				else
+				{
+					ownerText = ownerText.getPrefix("@");
+				}
+				oldTitle = old.get("title");
+				if(oldTitle.length() > 48)
+				{
+					oldTitle = oldTitle.subString(0,47) + "…";
+				}
+				oldEls = List();
+				if(oldNo == 1)
+				{
+					oldEls.add({"type":"title","text":"Oldest open bugs"});
+				}
+				cardEl = Map();
+				cardEl.put("type","activity");
+				cardEl.put("title",oldTitle);
+				cardEl.put("description",old.get("ticketid") + " · " + old.get("project") + " · open " + ageText + " · " + ownerText);
+				if(assetBase != "")
+				{
+					cardEl.put("image_url",assetBase + "sev-" + old.get("severity").toLowerCase() + ".png");
+				}
+				oldEls.add(cardEl);
+				oldEls.add({"type":"buttons","buttons":{{"label":"Open in Flux","type":"invoke.function","name":"conduitwidgetaction","id":"open-" + old.get("id")}}});
+				sections.add({"id":"old" + oldNo.toString(),"elements":oldEls});
+			}
 		}
 		return {"type":"applet","data_type":"sections","sections":sections,"header":header};
 	}
 
-	pick = assignedList;
-	emptyText = "Nothing is assigned to you right now.";
+	// ---------------------------------------------------------------- Lists: ticket cards
+	pick = List();
+	for each row in rows
+	{
+		status = row.get("status");
+		assignee = row.get("assignee");
+		if(tab == "assigned" && assignee == me)
+		{
+			pick.add(row);
+		}
+		if(tab == "reported" && (row.get("reporter") == me || row.get("followers").toList(";").contains(me)))
+		{
+			pick.add(row);
+		}
+		if(tab == "owner" && assignee == "unassigned" && status == "Open" && (isAdmin || leadProjects.contains(row.get("project"))))
+		{
+			pick.add(row);
+		}
+	}
+	listTitle = "Assigned to you";
+	emptyTitle = "You are all caught up 🎉";
+	emptyText = "Nothing is assigned to you right now. New bugs in your code will appear here.";
 	if(tab == "reported")
 	{
-		pick = reportedList;
-		emptyText = "You have no open reports.";
+		listTitle = "Reported by you";
+		emptyTitle = "No open reports";
+		emptyText = "Bugs you report, or join as a duplicate, show here until they are closed.";
 	}
-	else if(tab == "owner")
+	if(tab == "owner")
 	{
-		pick = ownerList;
-		emptyText = "Every open bug has an owner.";
+		listTitle = "Needs an owner";
+		emptyTitle = "Every bug has an owner 🎉";
+		emptyText = "Bugs that Conduit could not match to a developer land here for you to assign.";
 	}
 	sections = List();
-	sections.add({"id":"summary","elements":{{"type":"text","text":summary}}});
 	if(pick.size() == 0)
 	{
-		sections.add({"id":"empty","elements":{{"type":"text","text":emptyText}}});
+		sections.add({"id":"empty","elements":{{"type":"title","text":emptyTitle},{"type":"subtext","text":emptyText}}});
+		return {"type":"applet","data_type":"sections","sections":sections,"header":header};
 	}
-	shown = 0;
-	for each t in pick
+	blockerCount = 0;
+	for each row in pick
 	{
-		if(shown < 20)
+		if(row.get("severity") == "Blocker")
 		{
-			shown = shown + 1;
-			recId = t.get("id").toString();
-			ticketId = t.get("ticketid").toString();
-			meta = t.get("meta").toString().toList(",");
-			project = meta.get(1);
-			severity = meta.get(0);
-			status = t.get("status");
-			assignee = ifnull(t.get("assignee"),"unassigned").toString();
-			statusText = status;
-			if(status == "Open" && assignee == "unassigned")
+			blockerCount = blockerCount + 1;
+		}
+	}
+	summaryText = pick.size().toString() + " open";
+	if(blockerCount > 0)
+	{
+		summaryText = summaryText + " · 🔥 " + blockerCount.toString() + " Blocker";
+	}
+	sections.add({"id":"summary","elements":{{"type":"title","text":listTitle},{"type":"subtext","text":summaryText}}});
+	shown = 0;
+	for each sevName in sevOrder
+	{
+		group = List();
+		for each row in pick
+		{
+			if(row.get("severity") == sevName)
 			{
-				statusText = "Needs an owner";
+				group.add(row);
 			}
-			else if(status == "Open")
+		}
+		if(group.size() == 0 || shown >= 20)
+		{
+			continue;
+		}
+		sections.add({"id":"g" + sevName,"elements":{{"type":"divider"},{"type":"text","text":sevEmoji.get(sevName) + " *" + sevName + "* · " + group.size().toString()}}});
+		for each row in group
+		{
+			if(shown < 20)
 			{
-				statusText = "Waiting to be accepted";
-			}
-			else if(status == "Needs info")
-			{
-				statusText = "Waiting for details";
-			}
-			else if(status == "Fixed")
-			{
-				statusText = "Fixed, waiting for confirmation";
-			}
-			// Old ids (BUG-yyMMddHHmmss) carry the time; new ones use the record time.
-			ageText = "";
-			try
-			{
-				createdMs = 0;
-				if(ticketId.startsWith("BUG-") && ticketId.length() == 16)
+				shown = shown + 1;
+				status = row.get("status");
+				assignee = row.get("assignee");
+				statusText = status;
+				if(status == "Open" && assignee == "unassigned")
 				{
-					createdMs = ticketId.subString(4).toTime("yyMMddHHmmss").toLong();
+					statusText = "Needs an owner";
 				}
-				else
+				else if(status == "Open")
 				{
-					createdText = ifnull(t.get("created_time"),"").toString().trim();
-					if(createdText.matches("[0-9]{13}"))
-					{
-						createdMs = createdText.toLong();
-					}
-					else if(createdText.matches("[0-9]{10}"))
-					{
-						createdMs = createdText.toLong() * 1000;
-					}
-					else
-					{
-						createdMs = createdText.toTime().toLong();
-					}
+					statusText = "Waiting to be accepted";
 				}
-				mins = ((nowMs - createdMs) / 60000).toLong();
-				if(mins < 60)
+				else if(status == "Needs info")
 				{
-					ageText = mins + " min ago";
+					statusText = "Waiting for details";
 				}
-				else if(mins < 1440)
+				else if(status == "Fixed")
 				{
-					ageText = (mins / 60).toLong() + " h ago";
+					statusText = "Fixed, waiting for confirmation";
 				}
-				else
-				{
-					ageText = (mins / 1440).toLong() + " d ago";
-				}
-			}
-			catch (err)
-			{
 				ageText = "";
+				createdMs = row.get("created").toLong();
+				if(createdMs > 0)
+				{
+					ageMins = ((nowMs - createdMs) / 60000).toLong();
+					ageText = " · " + ageMins.toString() + " min ago";
+					if(ageMins >= 1440)
+					{
+						ageText = " · " + (ageMins / 1440).toLong().toString() + " d ago";
+					}
+					else if(ageMins >= 60)
+					{
+						ageText = " · " + (ageMins / 60).toLong().toString() + " h ago";
+					}
+				}
+				cardTitle = row.get("title");
+				if(cardTitle.length() > 48)
+				{
+					cardTitle = cardTitle.subString(0,47) + "…";
+				}
+				cardEl = Map();
+				cardEl.put("type","activity");
+				cardEl.put("title",cardTitle);
+				cardEl.put("description",row.get("ticketid") + " · " + row.get("project") + " · " + statusText + ageText);
+				if(assetBase != "")
+				{
+					cardEl.put("image_url",assetBase + "sev-" + row.get("severity").toLowerCase() + ".png");
+				}
+				sections.add({"id":"t" + row.get("id"),"elements":{cardEl,{"type":"buttons","buttons":{{"label":"Open in Flux","type":"invoke.function","name":"conduitwidgetaction","id":"open-" + row.get("id")}}}}});
 			}
-			icon = ifnull(sevIcon.get(severity),"⚪");
-			line = ticketId + " · " + project + " · " + severity + " · " + statusText;
-			if(ageText != "")
-			{
-				line = line + " · " + ageText;
-			}
-			elements = List();
-			elements.add({"type":"title","text":icon + " " + t.get("title")});
-			elements.add({"type":"text","text":line});
-			elements.add({"type":"buttons","buttons":{{"label":"Open in Flux","type":"invoke.function","name":"conduitwidgetaction","id":"open-" + recId}}});
-			sections.add({"id":"t" + recId,"elements":elements});
 		}
 	}
 	if(pick.size() > 20)
 	{
-		moreCount = pick.size().toLong() - 20;
-		sections.add({"id":"more","elements":{{"type":"text","text":"+ " + moreCount.toString() + " more"}}});
+		moreCount = pick.size() - 20;
+		sections.add({"id":"more","elements":{{"type":"subtext","text":"+ " + moreCount.toString() + " more. Open the rest from Flux."}}});
 	}
 	return {"type":"applet","data_type":"sections","sections":sections,"header":header};
 }

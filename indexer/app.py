@@ -659,6 +659,20 @@ def flux_icon():
     return resp
 
 
+ASSETS = {"desk-banner.png", "sev-blocker.png", "sev-high.png", "sev-medium.png", "sev-low.png"}
+
+
+@app.get("/assets/<name>")
+def brand_asset(name):
+    """Images the Desk widget shows (banner, severity icons); public so Cliq can load them."""
+    if name not in ASSETS:
+        return jsonify({"error": "not found"}), 404
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+    resp = send_from_directory(folder, name, mimetype="image/png")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
 @app.post("/register")
 def register():
     """A new org installed Conduit: hand it a secret of its own."""

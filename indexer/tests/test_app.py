@@ -51,6 +51,18 @@ class HealthTest(AppTest):
         self.assertEqual(body["registration"], "open")
         self.assertEqual(body["ai"], "off")
 
+    def test_brand_assets(self):
+        for name in ("desk-banner.png", "sev-blocker.png", "sev-high.png", "sev-medium.png", "sev-low.png"):
+            resp = self.client.get(f"/assets/{name}")
+            self.assertEqual(resp.status_code, 200, name)
+            self.assertEqual(resp.mimetype, "image/png")
+            self.assertTrue(resp.data.startswith(b"\x89PNG"))
+            resp.close()
+
+    def test_brand_assets_only_known_names(self):
+        for name in ("app.py", "..%2Fapp.py", "secret.png"):
+            self.assertEqual(self.client.get(f"/assets/{name}").status_code, 404, name)
+
     def test_public_pages(self):
         for path in ("/privacy", "/terms", "/flux.png"):
             resp = self.client.get(path)
