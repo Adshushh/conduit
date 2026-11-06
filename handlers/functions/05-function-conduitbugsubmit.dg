@@ -127,27 +127,14 @@ catch (err)
 {
 	remindHours = "4";
 }
-// urgent bugs are chased sooner: blocker within 1 hour, high within 2, low after twice the usual wait
+// Every bug waits the Settings interval before a reminder, whatever its severity.
 baseHours = 4.0;
 if(remindHours.matches("[0-9]+(\\.[0-9]+)?"))
 {
 	baseHours = remindHours.toDecimal();
 }
+remindHours = baseHours.toString();
 severityKey = severity.toString().toLowerCase();
-ticketHours = baseHours;
-if(severityKey == "blocker" && baseHours > 1)
-{
-	ticketHours = 1.0;
-}
-if(severityKey == "high" && baseHours > 2)
-{
-	ticketHours = 2.0;
-}
-if(severityKey == "low")
-{
-	ticketHours = baseHours * 2;
-}
-remindHours = ticketHours.toString();
 minConfidence = 60;
 try
 {
