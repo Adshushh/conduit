@@ -57,12 +57,12 @@ Environment variables
                         answers before Cliq gives up; the AI is skipped first.
     DUP_THRESHOLD       optional. How similar a new bug must be to an open ticket
                         to count as a duplicate, default 0.87
-    STRATUS_URL         optional. The Catalyst Stratus bucket URL for screenshots, e.g.
+    BUCKET_URL          optional (or STRATUS_URL). The Catalyst Stratus bucket URL for screenshots, e.g.
                         https://conduit-shots-development.zohostratus.com. Uses the ZOHO_*
                         Self Client, which then also needs Stratus.fileop.CREATE and
                         Stratus.fileop.READ (and ZohoCatalyst.buckets.objects.DELETE).
-    STRATUS_TTL_DAYS    optional. Days screenshots are kept, default 90
-    CATALYST_PROJECT_ID optional. Lets removing a project or /sweep delete its screenshots
+    BUCKET_TTL_DAYS     optional (or STRATUS_TTL_DAYS). Days screenshots are kept, default 90
+    BUCKET_PROJECT_ID   optional (or CATALYST_PROJECT_ID). The Catalyst project ID. Lets removing a project or /sweep delete its screenshots
                         right away instead of waiting for them to expire
 
 Runs on Zoho Catalyst AppSail (reads X_ZOHO_CATALYST_LISTEN_PORT) or any host
@@ -127,9 +127,10 @@ def _shots_token():
 
 
 SHOTS = {
-    "url": os.environ.get("STRATUS_URL", "").strip().rstrip("/"),
-    "ttl_days": int(os.environ.get("STRATUS_TTL_DAYS", "90") or 90),
-    "project_id": os.environ.get("CATALYST_PROJECT_ID", "").strip(),
+    # Catalyst refuses some variable names, so each setting has a second name to use instead
+    "url": (os.environ.get("BUCKET_URL") or os.environ.get("STRATUS_URL") or "").strip().rstrip("/"),
+    "ttl_days": int(os.environ.get("BUCKET_TTL_DAYS") or os.environ.get("STRATUS_TTL_DAYS") or 90),
+    "project_id": (os.environ.get("BUCKET_PROJECT_ID") or os.environ.get("CATALYST_PROJECT_ID") or "").strip(),
     "api": os.environ.get("CATALYST_API_URL", "https://api.catalyst.zoho.com"),
     "token": _shots_token if os.environ.get("ZOHO_REFRESH_TOKEN") else None,
 }
@@ -642,7 +643,7 @@ def shots_add():
     if tenant is None:
         return jsonify({"error": "wrong or missing secret"}), 401
     if not shots.configured(SHOTS):
-        return jsonify({"error": "screenshots are not set up on the indexer (STRATUS_URL)"}), 503
+        return jsonify({"error": "screenshots are not set up on the indexer (BUCKET_URL)"}), 503
     namespace = str(request.form.get("namespace", "")).strip()
     if not NAMESPACE_RE.match(namespace):
         return jsonify({"error": "namespace must be lowercase letters, digits, - or _"}), 400
