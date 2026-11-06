@@ -43,13 +43,30 @@ if(formName == "settings")
 	if(picked != null && picked.toString() != "" && picked.toString() != "[]")
 	{
 		pickList = List();
-		if(picked.toString().startsWith("["))
+		// A multi-person pick can arrive as [..], as {..},{..} (a list turned into text) or as emails.
+		pickText = "";
+		if(picked != null)
 		{
-			pickList = picked.toString().toJSONList();
+			pickText = picked.toString().trim();
 		}
-		else
+		if(pickText.startsWith("["))
 		{
-			pickList.add(picked.toString());
+			pickList = pickText.toJSONList();
+		}
+		else if(pickText.startsWith("{"))
+		{
+			pickList = ("[" + pickText + "]").toJSONList();
+		}
+		else if(pickText != "")
+		{
+			pickParts = pickText.toList(",");
+			for each pickPart in pickParts
+			{
+				if(pickPart.trim() != "")
+				{
+					pickList.add(pickPart.trim());
+				}
+			}
 		}
 		for each pk in pickList
 		{
@@ -672,13 +689,30 @@ else if(formName == "membersadd" || formName == "membersremove")
 	{
 		picked = values.get("addmembers");
 		pickList = List();
-		if(picked != null && picked.toString().startsWith("["))
+		// A multi-person pick can arrive as [..], as {..},{..} (a list turned into text) or as emails.
+		pickText = "";
+		if(picked != null)
 		{
-			pickList = picked.toString().toJSONList();
+			pickText = picked.toString().trim();
 		}
-		else if(picked != null && picked.toString() != "")
+		if(pickText.startsWith("["))
 		{
-			pickList.add(picked.toString());
+			pickList = pickText.toJSONList();
+		}
+		else if(pickText.startsWith("{"))
+		{
+			pickList = ("[" + pickText + "]").toJSONList();
+		}
+		else if(pickText != "")
+		{
+			pickParts = pickText.toList(",");
+			for each pickPart in pickParts
+			{
+				if(pickPart.trim() != "")
+				{
+					pickList.add(pickPart.trim());
+				}
+			}
 		}
 		memberNow = List();
 		oldMembersList = ifnull(addSvc.get("members"),"").toString().toList(",");
