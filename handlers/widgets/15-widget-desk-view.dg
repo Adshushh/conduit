@@ -394,3 +394,5 @@ catch (err)
 {
 	return {"type":"applet","data_type":"sections","sections":{{"id":"error","elements":{{"type":"text","text":"Desk couldn't load: " + err}}}},"header":header};
 }
+// the editor needs a return outside try/catch; this line is never reached
+return {"type":"applet","data_type":"sections","sections":{{"id":"empty","elements":{{"type":"text","text":"Nothing to show."}}}},"header":header};
