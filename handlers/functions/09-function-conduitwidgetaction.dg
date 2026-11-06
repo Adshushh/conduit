@@ -150,7 +150,8 @@ catch (err)
 	info "settings could not be read";
 }
 isAdmin = admins.toList(",").contains(me);
-isLead = isAdmin || lead == me;
+// Only the team lead assigns; admins set up repos and links. Without a lead, the admins stand in.
+isLead = lead == me || (lead == "" && isAdmin);
 isReporter = reporter == me || followers.toList(";").contains(me);
 
 statusText = status;

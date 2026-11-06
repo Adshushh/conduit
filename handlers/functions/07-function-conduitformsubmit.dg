@@ -1337,7 +1337,7 @@ else if(formName == "ticketnote")
 	if(op == "pick")
 	{
 		pickLeads = escalateTo.replaceAll(" ","").toLowerCase().toList(",");
-		if(!pickLeads.contains(me) && !isAdmin)
+		if(!pickLeads.contains(me))
 		{
 			return {"type":"form_error","text":"Only " + escalateName + " can choose who owns " + ticketId + "."};
 		}

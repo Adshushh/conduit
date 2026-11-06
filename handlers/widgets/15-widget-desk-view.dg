@@ -762,7 +762,7 @@ try
 				kpiC = kpiC + 1;
 			}
 		}
-		if(tab == "owner" && assignee == "unassigned" && status == "Open" && (isAdmin || leadProjects.contains(row.get("project"))))
+		if(tab == "owner" && assignee == "unassigned" && status == "Open" && leadProjects.contains(row.get("project")))
 		{
 			pick.add(row);
 			kpiA = kpiA + 1;

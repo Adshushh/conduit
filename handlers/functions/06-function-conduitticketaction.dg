@@ -355,7 +355,7 @@ if(status == "Merged")
 if(op == "assignto")
 {
 	leadList = escalateTo.replaceAll(" ","").toLowerCase().toList(",");
-	if(!leadList.contains(me) && !isAdmin)
+	if(!leadList.contains(me))
 	{
 		return {"text":"Only " + escalateName + " can choose who owns " + ticketId + "."};
 	}
@@ -515,7 +515,7 @@ if(op == "assignto")
 if(op == "pick")
 {
 	leadList = escalateTo.replaceAll(" ","").toLowerCase().toList(",");
-	if(!leadList.contains(me) && !isAdmin)
+	if(!leadList.contains(me))
 	{
 		return {"text":"Only " + escalateName + " can choose who owns " + ticketId + "."};
 	}
