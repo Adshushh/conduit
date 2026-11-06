@@ -350,7 +350,19 @@ try
 				}
 				else
 				{
-					createdMs = t.get("created_time").toLong();
+					createdText = ifnull(t.get("created_time"),"").toString().trim();
+					if(createdText.matches("[0-9]{13}"))
+					{
+						createdMs = createdText.toLong();
+					}
+					else if(createdText.matches("[0-9]{10}"))
+					{
+						createdMs = createdText.toLong() * 1000;
+					}
+					else
+					{
+						createdMs = createdText.toTime().toLong();
+					}
 				}
 				mins = ((nowMs - createdMs) / 60000).toLong();
 				if(mins < 60)

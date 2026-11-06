@@ -839,6 +839,7 @@ if(op == "dupnew")
 	}
 	// Conduit stats: who the bug went to first.
 	stMap = Map();
+	stMap.put("c",nowMs.toString());
 	if(newAssignee != "")
 	{
 		stMap.put("f",newAssignee);

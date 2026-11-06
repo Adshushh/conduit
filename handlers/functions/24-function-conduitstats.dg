@@ -413,13 +413,22 @@ for each t in tickets
 	createdMs = 0;
 	try
 	{
+		createdText = ifnull(t.get("created_time"),"").toString().trim();
 		if(tId.startsWith("BUG-") && tId.length() == 16)
 		{
 			createdMs = tId.subString(4).toTime("yyMMddHHmmss").toLong();
 		}
-		else
+		else if(createdText.matches("[0-9]{13}"))
 		{
-			createdMs = t.get("created_time").toLong();
+			createdMs = createdText.toLong();
+		}
+		else if(createdText.matches("[0-9]{10}"))
+		{
+			createdMs = createdText.toLong() * 1000;
+		}
+		else if(createdText != "")
+		{
+			createdMs = createdText.toTime().toLong();
 		}
 	}
 	catch (err)
@@ -444,6 +453,15 @@ for each t in tickets
 				}
 			}
 		}
+	}
+	// new tickets carry their own filing time in the stats record
+	stCreated = ifnull(stMap.get("c"),"").toString();
+	if(stCreated.matches("[0-9]{13}"))
+	{
+		createdMs = stCreated.toLong();
+		ageMs = nowMs - createdMs;
+		inPeriod = (periodDays == 0 || ageMs <= periodMs);
+		inPrev = (periodDays > 0 && ageMs > periodMs && ageMs <= periodMs * 2);
 	}
 	sFirst = ifnull(stMap.get("f"),"").toString();
 	sVia = ifnull(stMap.get("v"),"").toString();
