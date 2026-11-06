@@ -191,48 +191,6 @@ try
 		return {"text":"Couldn't find anyone to send this to for " + ticketId + "."};
 	}
 
-	step = "sending the images";
-	zoho.cliq.postToBot(botName,{"text":"📎 *" + ticketId + "* · " + tTitle + "\nScreenshot from " + me,"userids":target});
-	sent = 0;
-	failed = "";
-	names = "";
-	for each f in attachments
-	{
-		names = names + "• " + f.getFileName() + "\n";
-		f.setParamName("files");
-		parts = List();
-		parts.add(f);
-		parts.add({"paramName":"user_id","content":target,"stringPart":"true"});
-		try
-		{
-			resp = invokeurl
-			[
-				url :cliqBase + "/api/v2/bots/" + botName + "/files?appkey=" + zoho.encryption.urlEncode(appKey)
-				type :POST
-				files:parts
-				connection:"conduitcliq"
-				detailed:true
-			];
-			code = resp.get("responseCode").toLong();
-			if(code >= 200 && code < 300)
-			{
-				sent = sent + 1;
-			}
-			else
-			{
-				failed = failed + "\n" + code + " " + resp.get("responseText").toString();
-			}
-		}
-		catch (err)
-		{
-			failed = failed + "\n" + err;
-		}
-	}
-	if(sent == 0)
-	{
-		return {"text":"Couldn't attach that to " + ticketId + "." + failed};
-	}
-
 	step = "storing the images";
 	// Keep the images on the indexer too, so whoever gets the bug later can still see them.
 	shotUrl = "";
@@ -291,6 +249,68 @@ try
 	catch (err)
 	{
 		info "screenshots not stored: " + err;
+	}
+
+	names = "";
+	for each nameFile in attachments
+	{
+		names = names + "• " + nameFile.getFileName() + "\n";
+	}
+	// A bug nobody owns yet sits with the team lead for routing: the lead gets the link, not the images.
+	sendFiles = true;
+	if(assignee == "unassigned" && shotUrl != "")
+	{
+		sendFiles = false;
+		try
+		{
+			zoho.cliq.postToBot(botName,{"text":"📎 The reporter added screenshots to *" + ticketId + "* · " + tTitle + " · [View](" + shotUrl + ")","userids":target});
+		}
+		catch (err)
+		{
+			info "could not tell the team lead";
+		}
+	}
+	if(sendFiles)
+	{
+		step = "sending the images";
+		zoho.cliq.postToBot(botName,{"text":"📎 *" + ticketId + "* · " + tTitle + "\nScreenshot from " + me,"userids":target});
+		sent = 0;
+		failed = "";
+		for each f in attachments
+		{
+			f.setParamName("files");
+			parts = List();
+			parts.add(f);
+			parts.add({"paramName":"user_id","content":target,"stringPart":"true"});
+			try
+			{
+				resp = invokeurl
+				[
+					url :cliqBase + "/api/v2/bots/" + botName + "/files?appkey=" + zoho.encryption.urlEncode(appKey)
+					type :POST
+					files:parts
+					connection:"conduitcliq"
+					detailed:true
+				];
+				code = resp.get("responseCode").toLong();
+				if(code >= 200 && code < 300)
+				{
+					sent = sent + 1;
+				}
+				else
+				{
+					failed = failed + "\n" + code + " " + resp.get("responseText").toString();
+				}
+			}
+			catch (err)
+			{
+				failed = failed + "\n" + err;
+			}
+		}
+		if(sent == 0)
+		{
+			return {"text":"Couldn't attach that to " + ticketId + "." + failed};
+		}
 	}
 
 	step = "updating the ticket";
