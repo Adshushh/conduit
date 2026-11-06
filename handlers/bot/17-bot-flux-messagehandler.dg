@@ -13,421 +13,437 @@ if(attachments == null || attachments.toString() == "" || attachments.toString()
 	return {"text":"Hi " + user.get("first_name") + "! Type */bug* in any chat to report a bug.\nTo add screenshots to a report, tap *Add screenshots* on it and send the images here."};
 }
 
-openStates = {"Needs info","Open","In progress","Fixed"};
-byId = Map();
-ticketIds = List();
-for each wanted in openStates
-{
-	// Read every matching record, 100 at a time. Records are kept once by id, and reading
-	// stops when a page is short or brings nothing new.
-	listResp = Map();
-	listResp.put("status","SUCCESS");
-	pagedList = List();
-	pagedIds = List();
-	pagedMore = true;
-	for each pagedNo in {1,2,3,4,5,6,7,8,9,10}
-	{
-		if(pagedMore)
-		{
-			pagedQuery = Map();
-			pagedQuery.put("criteria","status==" + wanted);
-			pagedQuery.put("limit",100);
-			if(pagedNo > 1)
-			{
-				pagedQuery.put("from_index",(pagedNo - 1) * 100);
-			}
-			pagedResp = zoho.cliq.getRecords(dbName,pagedQuery);
-			pagedAdded = 0;
-			if(pagedResp.get("status") != null && pagedResp.get("status").toString().equalsIgnoreCase("SUCCESS"))
-			{
-				pagedPage = pagedResp.get("list");
-				for each pagedRec in pagedPage
-				{
-					pagedId = pagedRec.get("id").toString();
-					if(!pagedIds.contains(pagedId))
-					{
-						pagedIds.add(pagedId);
-						pagedList.add(pagedRec);
-						pagedAdded = pagedAdded + 1;
-					}
-				}
-				if(pagedPage.size() < 100 || pagedAdded == 0)
-				{
-					pagedMore = false;
-				}
-			}
-			else
-			{
-				pagedMore = false;
-				if(pagedNo == 1)
-				{
-					listResp.put("status","FAILURE");
-				}
-			}
-		}
-	}
-	listResp.put("list",pagedList);
-	if(listResp.get("status") != null && listResp.get("status").equalsIgnoreCase("SUCCESS"))
-	{
-		for each t in listResp.get("list")
-		{
-			meta = t.get("meta").toString().toList(",");
-			if(meta.size() >= 4 && meta.get(3).toLowerCase() == me)
-			{
-				byId.put(t.get("ticketid"),t);
-				ticketIds.add(t.get("ticketid"));
-			}
-		}
-	}
-}
-if(ticketIds.size() == 0)
-{
-	return {"text":"You don't have an open bug report. Use */bug* first, then add screenshots to it."};
-}
-ticketIds = ticketIds.sort(false);
-
-// Use the report picked in the last 30 minutes, or the only open one.
-attachMap = Map();
+// If anything below fails, Flux says where instead of staying silent.
+step = "starting";
 try
 {
-	p = zoho.cliq.extension.getProperties("attach");
-	if(p != null && p.get("attach") != null)
+	step = "reading your open reports";
+	openStates = {"Needs info","Open","In progress","Fixed"};
+	byId = Map();
+	ticketIds = List();
+	for each wanted in openStates
 	{
-		attachMap = p.get("attach").toMap();
-	}
-}
-catch (err)
-{
-	attachMap = Map();
-}
-ticket = Map();
-choice = attachMap.get(me);
-if(choice != null && choice.get("until").toLong() > nowMs)
-{
-	for each tid in ticketIds
-	{
-		if(byId.get(tid).get("id").toString() == choice.get("rec").toString())
+		// Read every matching record, 100 at a time. Records are kept once by id, and reading
+		// stops when a page is short or brings nothing new.
+		listResp = Map();
+		listResp.put("status","SUCCESS");
+		pagedList = List();
+		pagedIds = List();
+		pagedMore = true;
+		for each pagedNo in {1,2,3,4,5,6,7,8,9,10}
 		{
-			ticket = byId.get(tid);
-		}
-	}
-}
-if(ticket.size() == 0 && ticketIds.size() == 1)
-{
-	ticket = byId.get(ticketIds.get(0));
-}
-if(ticket.size() == 0)
-{
-	pickButtons = List();
-	shown = 0;
-	for each tid in ticketIds
-	{
-		if(shown < 5)
-		{
-			t = byId.get(tid);
-			label = tid + " · " + t.get("title");
-			if(label.length() > 40)
+			if(pagedMore)
 			{
-				label = label.subString(0,39) + "…";
+				pagedQuery = Map();
+				pagedQuery.put("criteria","status==" + wanted);
+				pagedQuery.put("limit",100);
+				if(pagedNo > 1)
+				{
+					pagedQuery.put("from_index",(pagedNo - 1) * 100);
+				}
+				pagedResp = zoho.cliq.getRecords(dbName,pagedQuery);
+				pagedAdded = 0;
+				if(pagedResp.get("status") != null && pagedResp.get("status").toString().equalsIgnoreCase("SUCCESS"))
+				{
+					pagedPage = pagedResp.get("list");
+					for each pagedRec in pagedPage
+					{
+						pagedId = pagedRec.get("id").toString();
+						if(!pagedIds.contains(pagedId))
+						{
+							pagedIds.add(pagedId);
+							pagedList.add(pagedRec);
+							pagedAdded = pagedAdded + 1;
+						}
+					}
+					if(pagedPage.size() < 100 || pagedAdded == 0)
+					{
+						pagedMore = false;
+					}
+				}
+				else
+				{
+					pagedMore = false;
+					if(pagedNo == 1)
+					{
+						listResp.put("status","FAILURE");
+					}
+				}
 			}
-			pickButtons.add({"label":label,"type":"+","key":"attach-" + t.get("id"),"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-			shown = shown + 1;
+		}
+		listResp.put("list",pagedList);
+		if(listResp.get("status") != null && listResp.get("status").equalsIgnoreCase("SUCCESS"))
+		{
+			for each t in listResp.get("list")
+			{
+				meta = t.get("meta").toString().toList(",");
+				if(meta.size() >= 4 && meta.get(3).toLowerCase() == me)
+				{
+					byId.put(t.get("ticketid"),t);
+					ticketIds.add(t.get("ticketid"));
+				}
+			}
 		}
 	}
-	return {"text":"You have " + ticketIds.size() + " open bug reports. Which one are these screenshots for? Pick one, then send the images again.","buttons":pickButtons};
-}
+	if(ticketIds.size() == 0)
+	{
+		return {"text":"You don't have an open bug report. Use */bug* first, then add screenshots to it."};
+	}
+	ticketIds = ticketIds.sort(false);
 
-recordId = ticket.get("id").toString();
-ticketId = ticket.get("ticketid");
-tTitle = ticket.get("title");
-tService = ticket.get("meta").toString().toList(",").get(1);
-assignee = ifnull(ticket.get("assignee"),"unassigned");
-
-// Send to the assignee, else the team lead, else the first admin.
-target = assignee;
-if(target == "unassigned")
-{
-	target = "";
+	// Use the report picked in the last 30 minutes, or the only open one.
+	attachMap = Map();
 	try
 	{
-		p = zoho.cliq.extension.getProperties("services");
-		if(p != null && p.get("services") != null)
+		p = zoho.cliq.extension.getProperties("attach");
+		if(p != null && p.get("attach") != null)
 		{
-			svc = p.get("services").toMap().get(tService);
-			if(svc != null)
-			{
-				target = ifnull(svc.get("teamlead"),"").toString().trim().toLowerCase();
-			}
+			attachMap = p.get("attach").toMap();
 		}
 	}
 	catch (err)
 	{
-		target = "";
+		attachMap = Map();
 	}
-	if(target == "")
+	ticket = Map();
+	choice = attachMap.get(me);
+	if(choice != null && choice.get("until").toLong() > nowMs)
 	{
+		for each tid in ticketIds
+		{
+			if(byId.get(tid).get("id").toString() == choice.get("rec").toString())
+			{
+				ticket = byId.get(tid);
+			}
+		}
+	}
+	if(ticket.size() == 0 && ticketIds.size() == 1)
+	{
+		ticket = byId.get(ticketIds.get(0));
+	}
+	if(ticket.size() == 0)
+	{
+		pickButtons = List();
+		shown = 0;
+		for each tid in ticketIds
+		{
+			if(shown < 5)
+			{
+				t = byId.get(tid);
+				label = tid + " · " + t.get("title");
+				if(label.length() > 40)
+				{
+					label = label.subString(0,39) + "…";
+				}
+				pickButtons.add({"label":label,"type":"+","key":"attach-" + t.get("id"),"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+				shown = shown + 1;
+			}
+		}
+		return {"text":"You have " + ticketIds.size() + " open bug reports. Which one are these screenshots for? Pick one, then send the images again.","buttons":pickButtons};
+	}
+
+	step = "finding who to send it to";
+	recordId = ticket.get("id").toString();
+	ticketId = ticket.get("ticketid");
+	tTitle = ticket.get("title");
+	tService = ticket.get("meta").toString().toList(",").get(1);
+	assignee = ifnull(ticket.get("assignee"),"unassigned");
+
+	// Send to the assignee, else the team lead, else the first admin.
+	target = assignee;
+	if(target == "unassigned")
+	{
+		target = "";
 		try
 		{
-			p = zoho.cliq.extension.getProperties("admins");
-			if(p != null && p.get("admins") != null)
+			p = zoho.cliq.extension.getProperties("services");
+			if(p != null && p.get("services") != null)
 			{
-				target = p.get("admins").toString().toList(",").get(0).trim().toLowerCase();
+				svc = p.get("services").toMap().get(tService);
+				if(svc != null)
+				{
+					target = ifnull(svc.get("teamlead"),"").toString().trim().toLowerCase();
+				}
 			}
 		}
 		catch (err)
 		{
 			target = "";
 		}
+		if(target == "")
+		{
+			try
+			{
+				p = zoho.cliq.extension.getProperties("admins");
+				if(p != null && p.get("admins") != null)
+				{
+					target = p.get("admins").toString().toList(",").get(0).trim().toLowerCase();
+				}
+			}
+			catch (err)
+			{
+				target = "";
+			}
+		}
 	}
-}
-if(target == "")
-{
-	return {"text":"Couldn't find anyone to send this to for " + ticketId + "."};
-}
+	if(target == "")
+	{
+		return {"text":"Couldn't find anyone to send this to for " + ticketId + "."};
+	}
 
-zoho.cliq.postToBot(botName,{"text":"📎 *" + ticketId + "* · " + tTitle + "\nScreenshot from " + me,"userids":target});
-sent = 0;
-failed = "";
-names = "";
-for each f in attachments
-{
-	names = names + "• " + f.getFileName() + "\n";
-	f.setParamName("files");
-	parts = List();
-	parts.add(f);
-	parts.add({"paramName":"user_id","content":target,"stringPart":"true"});
+	step = "sending the images";
+	zoho.cliq.postToBot(botName,{"text":"📎 *" + ticketId + "* · " + tTitle + "\nScreenshot from " + me,"userids":target});
+	sent = 0;
+	failed = "";
+	names = "";
+	for each f in attachments
+	{
+		names = names + "• " + f.getFileName() + "\n";
+		f.setParamName("files");
+		parts = List();
+		parts.add(f);
+		parts.add({"paramName":"user_id","content":target,"stringPart":"true"});
+		try
+		{
+			resp = invokeurl
+			[
+				url :cliqBase + "/api/v2/bots/" + botName + "/files?appkey=" + zoho.encryption.urlEncode(appKey)
+				type :POST
+				files:parts
+				connection:"conduitcliq"
+				detailed:true
+			];
+			code = resp.get("responseCode").toLong();
+			if(code >= 200 && code < 300)
+			{
+				sent = sent + 1;
+			}
+			else
+			{
+				failed = failed + "\n" + code + " " + resp.get("responseText").toString();
+			}
+		}
+		catch (err)
+		{
+			failed = failed + "\n" + err;
+		}
+	}
+	if(sent == 0)
+	{
+		return {"text":"Couldn't attach that to " + ticketId + "." + failed};
+	}
+
+	step = "storing the images";
+	// Keep the images on the indexer too, so whoever gets the bug later can still see them.
+	shotUrl = "";
+	shotCount = 0;
 	try
 	{
-		resp = invokeurl
-		[
-			url :cliqBase + "/api/v2/bots/" + botName + "/files?appkey=" + zoho.encryption.urlEncode(appKey)
-			type :POST
-			files:parts
-			connection:"conduitcliq"
-			detailed:true
-		];
-		code = resp.get("responseCode").toLong();
-		if(code >= 200 && code < 300)
+		idxUrl = "";
+		idxSecret = "";
+		p = zoho.cliq.extension.getProperties("indexer");
+		if(p != null && p.get("indexer") != null)
 		{
-			sent = sent + 1;
+			idxMap = p.get("indexer").toMap();
+			idxUrl = ifnull(idxMap.get("url"),"").toString();
+			idxSecret = ifnull(idxMap.get("secret"),"").toString();
 		}
-		else
+		shotNs = "";
+		p = zoho.cliq.extension.getProperties("services");
+		if(p != null && p.get("services") != null)
 		{
-			failed = failed + "\n" + code + " " + resp.get("responseText").toString();
+			shotSvc = p.get("services").toMap().get(tService);
+			if(shotSvc != null)
+			{
+				shotNs = ifnull(shotSvc.get("namespace"),"").toString();
+			}
+		}
+		if(idxUrl != "" && idxSecret != "" && shotNs != "")
+		{
+			shotParts = List();
+			for each shotFile in attachments
+			{
+				shotFile.setParamName("files");
+				shotParts.add(shotFile);
+			}
+			shotParts.add({"paramName":"namespace","content":shotNs,"stringPart":"true"});
+			shotParts.add({"paramName":"record_id","content":recordId,"stringPart":"true"});
+			shotResp = invokeurl
+			[
+				url :idxUrl + "/shots/add"
+				type :POST
+				headers:{"X-Conduit-Secret":idxSecret}
+				files:shotParts
+				detailed:true
+			];
+			if(shotResp.get("responseCode").toString() == "200")
+			{
+				shotBody = shotResp.get("responseText").toString().toMap();
+				shotUrl = ifnull(shotBody.get("url"),"").toString();
+				shotCount = ifnull(shotBody.get("count"),0).toString().toLong();
+			}
+			else
+			{
+				info "screenshots not stored: " + shotResp.get("responseCode").toString();
+			}
 		}
 	}
 	catch (err)
 	{
-		failed = failed + "\n" + err;
+		info "screenshots not stored: " + err;
 	}
-}
-if(sent == 0)
-{
-	return {"text":"Couldn't attach that to " + ticketId + "." + failed};
-}
 
-// Keep the images on the indexer too, so whoever gets the bug later can still see them.
-shotUrl = "";
-shotCount = 0;
-try
-{
-	idxUrl = "";
-	idxSecret = "";
-	p = zoho.cliq.extension.getProperties("indexer");
-	if(p != null && p.get("indexer") != null)
+	step = "updating the ticket";
+	// Note the screenshots on the ticket. With the indexer copy, one link opens all of them.
+	details = ifnull(ticket.get("details"),"").toString();
+	oldNames = "";
+	keptParts = "";
+	shotPartNo = 0;
+	detailParts = details.toList("\n\n*");
+	for each detailPart in detailParts
 	{
-		idxMap = p.get("indexer").toMap();
-		idxUrl = ifnull(idxMap.get("url"),"").toString();
-		idxSecret = ifnull(idxMap.get("secret"),"").toString();
-	}
-	shotNs = "";
-	p = zoho.cliq.extension.getProperties("services");
-	if(p != null && p.get("services") != null)
-	{
-		shotSvc = p.get("services").toMap().get(tService);
-		if(shotSvc != null)
+		if(shotPartNo == 0)
 		{
-			shotNs = ifnull(shotSvc.get("namespace"),"").toString();
+			keptParts = detailPart;
 		}
-	}
-	if(idxUrl != "" && idxSecret != "" && shotNs != "")
-	{
-		shotParts = List();
-		for each shotFile in attachments
+		else if(detailPart.startsWith("Screenshots:*"))
 		{
-			shotFile.setParamName("files");
-			shotParts.add(shotFile);
-		}
-		shotParts.add({"paramName":"namespace","content":shotNs,"stringPart":"true"});
-		shotParts.add({"paramName":"record_id","content":recordId,"stringPart":"true"});
-		shotResp = invokeurl
-		[
-			url :idxUrl + "/shots/add"
-			type :POST
-			headers:{"X-Conduit-Secret":idxSecret}
-			files:shotParts
-			detailed:true
-		];
-		if(shotResp.get("responseCode").toString() == "200")
-		{
-			shotBody = shotResp.get("responseText").toString().toMap();
-			shotUrl = ifnull(shotBody.get("url"),"").toString();
-			shotCount = ifnull(shotBody.get("count"),0).toString().toLong();
+			oldNames = detailPart.getSuffix("Screenshots:*").trim();
 		}
 		else
 		{
-			info "screenshots not stored: " + shotResp.get("responseCode").toString();
+			keptParts = keptParts + "\n\n*" + detailPart;
+		}
+		shotPartNo = shotPartNo + 1;
+	}
+	if(shotUrl != "")
+	{
+		shotWord = " screenshots";
+		if(shotCount == 1)
+		{
+			shotWord = " screenshot";
+		}
+		details = keptParts + "\n\n*Screenshots:* " + shotCount.toString() + shotWord + " · [View](" + shotUrl + ")";
+	}
+	else
+	{
+		if(oldNames != "")
+		{
+			oldNames = oldNames + "\n";
+		}
+		details = keptParts + "\n\n*Screenshots:*\n" + oldNames + names;
+	}
+	fitIn = details;
+	// details holds 990 characters. Trim the description and old updates first, never the file list.
+	fitParts = fitIn.toString().toList("\n\n*");
+	fitDesc = "";
+	fitNote = "";
+	fitFiles = "";
+	fitUpdates = List();
+	fitPartNo = 0;
+	for each fitPart in fitParts
+	{
+		if(fitPartNo == 0)
+		{
+			fitDesc = fitPart;
+		}
+		else if(fitPart.startsWith("AI note:*"))
+		{
+			fitNote = fitPart.getSuffix("AI note:*").trim();
+		}
+		else if(fitPart.startsWith("Likely files:*"))
+		{
+			fitFiles = fitPart.getSuffix("Likely files:*").trim();
+		}
+		else if(fitPart.contains(":*"))
+		{
+			fitUpdates.add("\n\n*" + fitPart);
+		}
+		else
+		{
+			fitDesc = fitDesc + "\n\n*" + fitPart;
+		}
+		fitPartNo = fitPartNo + 1;
+	}
+	fitFilesBlock = "";
+	if(fitFiles != "")
+	{
+		if(fitFiles.length() > 300)
+		{
+			fitFiles = fitFiles.subString(0,300);
+		}
+		fitFilesBlock = "\n\n*Likely files:*\n" + fitFiles;
+	}
+	fitNoteBlock = "";
+	if(fitNote != "")
+	{
+		if(fitNote.length() > 300)
+		{
+			fitNote = fitNote.subString(0,299) + "…";
+		}
+		fitNoteBlock = "\n\n*AI note:* " + fitNote;
+	}
+	// Updates get at least 300 characters. When that is not enough, the oldest go first.
+	fitDescLen = fitDesc.trim().length();
+	if(fitDescLen > 400)
+	{
+		fitDescLen = 400;
+	}
+	fitUpdRoom = 990 - fitFilesBlock.length() - fitNoteBlock.length() - fitDescLen;
+	if(fitUpdRoom < 300)
+	{
+		fitUpdRoom = 300;
+	}
+	fitTotal = 0;
+	for each fitU in fitUpdates
+	{
+		fitTotal = fitTotal + fitU.length();
+	}
+	fitUpdatesBlock = "";
+	for each fitU2 in fitUpdates
+	{
+		if(fitTotal > fitUpdRoom)
+		{
+			fitTotal = fitTotal - fitU2.length();
+		}
+		else
+		{
+			fitUpdatesBlock = fitUpdatesBlock + fitU2;
 		}
 	}
+	if(fitUpdatesBlock == "" && fitUpdates.size() > 0)
+	{
+		// Even the newest update is too long on its own, so trim it.
+		fitUpdatesBlock = fitUpdates.get(fitUpdates.size() - 1);
+		fitUpdatesBlock = fitUpdatesBlock.subString(0,fitUpdRoom - 1) + "…";
+	}
+	fitRoom = 990 - fitFilesBlock.length() - fitNoteBlock.length() - fitUpdatesBlock.length();
+	if(fitRoom < 150)
+	{
+		fitRoom = 150;
+	}
+	fitDesc = fitDesc.trim();
+	if(fitDesc.length() > fitRoom)
+	{
+		fitDesc = fitDesc.subString(0,fitRoom - 1) + "…";
+	}
+	fitOut = fitDesc + fitNoteBlock + fitFilesBlock + fitUpdatesBlock;
+	if(fitOut.length() > 990)
+	{
+		fitOut = fitOut.subString(0,990);
+	}
+	details = fitOut;
+	zoho.cliq.updateRecord(dbName,recordId,{"details":details});
+	attachedText = "📎 Attached to *" + ticketId + "* · " + tTitle;
+	if(shotUrl != "")
+	{
+		attachedText = attachedText + "\nWhoever the bug moves to can open them from the ticket.";
+	}
+	return {"text":attachedText};
 }
 catch (err)
 {
-	info "screenshots not stored: " + err;
+	return {"text":"Couldn't attach that (while " + step + "): " + err};
 }
-
-// Note the screenshots on the ticket. With the indexer copy, one link opens all of them.
-details = ifnull(ticket.get("details"),"").toString();
-oldNames = "";
-keptParts = "";
-shotPartNo = 0;
-detailParts = details.toList("\n\n*");
-for each detailPart in detailParts
-{
-	if(shotPartNo == 0)
-	{
-		keptParts = detailPart;
-	}
-	else if(detailPart.startsWith("Screenshots:*"))
-	{
-		oldNames = detailPart.getSuffix("Screenshots:*").trim();
-	}
-	else
-	{
-		keptParts = keptParts + "\n\n*" + detailPart;
-	}
-	shotPartNo = shotPartNo + 1;
-}
-if(shotUrl != "")
-{
-	shotWord = " screenshots";
-	if(shotCount == 1)
-	{
-		shotWord = " screenshot";
-	}
-	details = keptParts + "\n\n*Screenshots:* " + shotCount.toString() + shotWord + " · [View](" + shotUrl + ")";
-}
-else
-{
-	if(oldNames != "")
-	{
-		oldNames = oldNames + "\n";
-	}
-	details = keptParts + "\n\n*Screenshots:*\n" + oldNames + names;
-}
-fitIn = details;
-// details holds 990 characters. Trim the description and old updates first, never the file list.
-fitParts = fitIn.toString().toList("\n\n*");
-fitDesc = "";
-fitNote = "";
-fitFiles = "";
-fitUpdates = List();
-fitPartNo = 0;
-for each fitPart in fitParts
-{
-	if(fitPartNo == 0)
-	{
-		fitDesc = fitPart;
-	}
-	else if(fitPart.startsWith("AI note:*"))
-	{
-		fitNote = fitPart.getSuffix("AI note:*").trim();
-	}
-	else if(fitPart.startsWith("Likely files:*"))
-	{
-		fitFiles = fitPart.getSuffix("Likely files:*").trim();
-	}
-	else if(fitPart.contains(":*"))
-	{
-		fitUpdates.add("\n\n*" + fitPart);
-	}
-	else
-	{
-		fitDesc = fitDesc + "\n\n*" + fitPart;
-	}
-	fitPartNo = fitPartNo + 1;
-}
-fitFilesBlock = "";
-if(fitFiles != "")
-{
-	if(fitFiles.length() > 300)
-	{
-		fitFiles = fitFiles.subString(0,300);
-	}
-	fitFilesBlock = "\n\n*Likely files:*\n" + fitFiles;
-}
-fitNoteBlock = "";
-if(fitNote != "")
-{
-	if(fitNote.length() > 300)
-	{
-		fitNote = fitNote.subString(0,299) + "…";
-	}
-	fitNoteBlock = "\n\n*AI note:* " + fitNote;
-}
-// Updates get at least 300 characters. When that is not enough, the oldest go first.
-fitDescLen = fitDesc.trim().length();
-if(fitDescLen > 400)
-{
-	fitDescLen = 400;
-}
-fitUpdRoom = 990 - fitFilesBlock.length() - fitNoteBlock.length() - fitDescLen;
-if(fitUpdRoom < 300)
-{
-	fitUpdRoom = 300;
-}
-fitTotal = 0;
-for each fitU in fitUpdates
-{
-	fitTotal = fitTotal + fitU.length();
-}
-fitUpdatesBlock = "";
-for each fitU2 in fitUpdates
-{
-	if(fitTotal > fitUpdRoom)
-	{
-		fitTotal = fitTotal - fitU2.length();
-	}
-	else
-	{
-		fitUpdatesBlock = fitUpdatesBlock + fitU2;
-	}
-}
-if(fitUpdatesBlock == "" && fitUpdates.size() > 0)
-{
-	// Even the newest update is too long on its own, so trim it.
-	fitUpdatesBlock = fitUpdates.get(fitUpdates.size() - 1);
-	fitUpdatesBlock = fitUpdatesBlock.subString(0,fitUpdRoom - 1) + "…";
-}
-fitRoom = 990 - fitFilesBlock.length() - fitNoteBlock.length() - fitUpdatesBlock.length();
-if(fitRoom < 150)
-{
-	fitRoom = 150;
-}
-fitDesc = fitDesc.trim();
-if(fitDesc.length() > fitRoom)
-{
-	fitDesc = fitDesc.subString(0,fitRoom - 1) + "…";
-}
-fitOut = fitDesc + fitNoteBlock + fitFilesBlock + fitUpdatesBlock;
-if(fitOut.length() > 990)
-{
-	fitOut = fitOut.subString(0,990);
-}
-details = fitOut;
-zoho.cliq.updateRecord(dbName,recordId,{"details":details});
-attachedText = "📎 Attached to *" + ticketId + "* · " + tTitle;
-if(shotUrl != "")
-{
-	attachedText = attachedText + "\nWhoever the bug moves to can open them from the ticket.";
-}
-return {"text":attachedText};
+// the editor needs a return outside try/catch; this line is never reached
+return {"text":"Couldn't attach that."};
