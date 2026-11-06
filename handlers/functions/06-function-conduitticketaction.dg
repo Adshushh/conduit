@@ -389,7 +389,6 @@ if(op == "assignto")
 	openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 	openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 	openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-	openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 	delivered = true;
 	try
 	{
@@ -510,6 +509,172 @@ if(op == "assignto")
 		}
 	}
 	return {"type":"message_edit","text":cardInfo + "\n\n👤 *Assigned to " + pickName + " (" + pickEmail + ") by you.*","card":{"title":ticketId + " · Assigned","theme":"modern-inline"},"slides":tcSlides};
+}
+
+// Assign form: the team lead picks the owner from the Conduit candidates or anyone in the org.
+if(op == "pick")
+{
+	leadList = escalateTo.replaceAll(" ","").toLowerCase().toList(",");
+	if(!leadList.contains(me) && !isAdmin)
+	{
+		return {"text":"Only " + escalateName + " can choose who owns " + ticketId + "."};
+	}
+	if(status != "Open" || !unassigned)
+	{
+		return {"text":label + " is already " + status.toLowerCase() + " with " + assignee + "."};
+	}
+	pickOptions = List();
+	pickSeen = List();
+	myOption = Map();
+	myOption.put("label","Myself");
+	myOption.put("value",me);
+	pickOptions.add(myOption);
+	pickSeen.add(me);
+	defaultPick = "";
+	declinedList = declined.toLowerCase().toList(",");
+	// Conduit candidates first, best match first, with their confidence
+	candNo = 0;
+	for each pc in candList
+	{
+		pcEmail = ifnull(pc.get("cliq"),"").toString().toLowerCase();
+		if(pcEmail != "" && !pickSeen.contains(pcEmail))
+		{
+			pcName = ifnull(pc.get("name"),"").toString().trim();
+			if(pcName == "")
+			{
+				pcName = pcEmail.getPrefix("@");
+			}
+			pcPct = ifnull(pc.get("pct"),"").toString();
+			if(pcPct.matches("[0-9]+\\.[0-9]+"))
+			{
+				pcPct = pcPct.toDecimal().round(0).toLong().toString();
+			}
+			pcLabel = pcName;
+			if(pcPct.matches("[0-9]{1,3}"))
+			{
+				pcLabel = pcLabel + " · " + pcPct + "%";
+				// Mark a tie with the candidate before or after this one
+				pcTied = false;
+				if(candNo > 0 && ifnull(candList.get(candNo - 1).get("pct"),"").toString() == pcPct)
+				{
+					pcTied = true;
+				}
+				if(candNo < candList.size() - 1 && ifnull(candList.get(candNo + 1).get("pct"),"").toString() == pcPct)
+				{
+					pcTied = true;
+				}
+				if(pcTied)
+				{
+					pcLabel = pcLabel + " · tied";
+				}
+			}
+			if(declinedList.contains(pcEmail))
+			{
+				pcLabel = pcLabel + " · said Not mine";
+			}
+			else if(defaultPick == "")
+			{
+				defaultPick = pcEmail;
+			}
+			pcOption = Map();
+			pcOption.put("label",pcLabel);
+			pcOption.put("value",pcEmail);
+			pickOptions.add(pcOption);
+			pickSeen.add(pcEmail);
+		}
+		candNo = candNo + 1;
+	}
+	// Everyone else in the organization, A to Z
+	memberRows = List();
+	memberNote = "";
+	try
+	{
+		memberResp = invokeurl
+		[
+			url :"https://cliq.zoho.com/api/v2/users?status=active&limit=100"
+			type :GET
+			connection:"conduitcliq"
+			detailed:true
+		];
+		if(memberResp.get("responseCode").toString() == "200")
+		{
+			memberData = memberResp.get("responseText").toString().toMap().get("data").toString().toJSONList();
+			for each memberItem in memberData
+			{
+				memberMap = memberItem.toString().toMap();
+				memberEmail = ifnull(memberMap.get("email_id"),"").toString().toLowerCase();
+				memberName = "";
+				for each nameKey in {"display_name","name","first_name"}
+				{
+					if(memberName == "" && memberMap.get(nameKey) != null)
+					{
+						memberName = memberMap.get(nameKey).toString().trim();
+					}
+				}
+				if(memberName == "")
+				{
+					memberName = memberEmail.getPrefix("@");
+				}
+				if(memberEmail != "" && !pickSeen.contains(memberEmail))
+				{
+					memberRows.add(memberName.toLowerCase() + "|" + memberName + "|" + memberEmail);
+					pickSeen.add(memberEmail);
+				}
+			}
+			if(memberData.size() >= 100)
+			{
+				memberNote = " Only the first 100 members of the organization are listed.";
+			}
+		}
+		else
+		{
+			memberNote = " Other members could not be listed (Cliq said " + memberResp.get("responseCode").toString() + ").";
+		}
+	}
+	catch (err)
+	{
+		memberNote = " Other members could not be listed.";
+	}
+	memberSorted = memberRows.sort(true);
+	for each memberRow in memberSorted
+	{
+		if(pickOptions.size() < 100)
+		{
+			memberParts = memberRow.toList("|");
+			mOption = Map();
+			mOption.put("label",memberParts.get(1) + " · no code match");
+			mOption.put("value",memberParts.get(2));
+			pickOptions.add(mOption);
+		}
+	}
+	if(defaultPick == "")
+	{
+		defaultPick = me;
+	}
+	msgRef = "";
+	try
+	{
+		msgRef = chat.get("id") + "|" + message.get("id");
+	}
+	catch (err)
+	{
+		msgRef = "";
+	}
+	inputs = List();
+	inputs.add({"type":"hidden","name":"ticket","value":"pick-" + recordId});
+	inputs.add({"type":"hidden","name":"msgref","value":msgRef});
+	pickSelect = Map();
+	pickSelect.put("type","select");
+	pickSelect.put("name","email");
+	pickSelect.put("label","Developer");
+	pickSelect.put("placeholder","Choose who owns this bug");
+	pickSelect.put("mandatory",true);
+	pickSelect.put("options",pickOptions);
+	pickSelect.put("value",defaultPick);
+	inputs.add(pickSelect);
+	inputs.add({"type":"textarea","name":"note","label":"Note","placeholder":"Anything the developer should know","mandatory":false});
+	pickHint = "Best match first. The percentage is Conduit's routing confidence." + memberNote;
+	return {"type":"form","title":"Assign " + ticketId,"name":"ticketnote","hint":pickHint,"button_label":"Assign","inputs":inputs,"action":{"type":"invoke.function","name":"conduitformsubmit"}};
 }
 
 if(op == "attach")
@@ -752,7 +917,6 @@ else if(op == "notmine")
 	openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 	openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 	openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-	openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 	routeOutcome = "";
 	if(newAssignee != "")
 	{
@@ -791,13 +955,8 @@ else if(op == "notmine")
 	{
 		zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":"unassigned"});
 		leadButtons = List();
-		for each b in openButtons
-		{
-			if(!b.get("key").startsWith("notmine-"))
-			{
-				leadButtons.add(b);
-			}
-		}
+		leadButtons.add({"label":"Assign…","type":"+","key":"pick-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		leadButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		adminsDelivered = true;
 		try
 		{
@@ -854,6 +1013,10 @@ else if(op == "notmine")
 }
 else if(op == "wontfix" || op == "forward" || op == "needinfo")
 {
+	if(op == "needinfo" && status != "In progress")
+	{
+		return {"text":"Need info is available once the bug is accepted."};
+	}
 	if(!isOwner && !unassigned)
 	{
 		return {"text":label + " is assigned to " + assignee + "."};
@@ -1254,7 +1417,6 @@ else if(op == "answer" || op == "skip")
 		openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		routeOutcome = "";
 		if(newAssignee != "")
 		{
@@ -1374,61 +1536,12 @@ else if(op == "answer" || op == "skip")
 				tcDecideSlides.add(tcDecideTable);
 			}
 			leadButtons = List();
+			leadButtons.add({"label":"Assign…","type":"+","key":"pick-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			leadButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 			if(lowConfidence)
 			{
-				// Close call: let the lead pick from the likely owners.
+				// Close call: the lead picks the owner in the Assign form.
 				leadTitle = ticketId + " · Who should own this?";
-				assignShown = 0;
-				candIndex = 0;
-				for each ac in candList
-				{
-					acEmail = ifnull(ac.get("cliq"),"").toString().toLowerCase();
-					if(assignShown < 2 && acEmail != "" && !declined.toList(",").contains(acEmail))
-					{
-						acName = ifnull(ac.get("name"),"").toString().trim();
-						if(acName == "")
-						{
-							acName = acEmail.getPrefix("@");
-						}
-						if(acName.contains(" "))
-						{
-							acName = acName.getPrefix(" ");
-						}
-						// Buttons hold about 20 characters, so only really long names get shortened.
-						if(acName.length() > 13)
-						{
-							acName = acName.subString(0,12) + "…";
-						}
-						acLabel = "Assign " + acName;
-						assignButton = Map();
-						assignButton.put("label",acLabel);
-						assignButton.put("type","+");
-						assignButton.put("key","assignto-" + recordId + "-" + candIndex.toString());
-						assignButton.put("action",{"type":"invoke.function","data":{"name":"conduitticketaction"}});
-						leadButtons.add(assignButton);
-						assignShown = assignShown + 1;
-					}
-					candIndex = candIndex + 1;
-				}
-				for each b in openButtons
-				{
-					bKey = b.get("key");
-					if(bKey.startsWith("forward-") || bKey.startsWith("needinfo-") || bKey.startsWith("wontfix-"))
-					{
-						leadButtons.add(b);
-					}
-				}
-			}
-			else
-			{
-				// Nobody owns it yet, so leave out Not mine.
-				for each b in openButtons
-				{
-					if(!b.get("key").startsWith("notmine-"))
-					{
-						leadButtons.add(b);
-					}
-				}
 			}
 			adminsDelivered = true;
 			try

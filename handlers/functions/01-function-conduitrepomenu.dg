@@ -555,7 +555,13 @@ if(key == "settings")
 	inputs = List();
 	inputs.add(urlInput);
 	inputs.add({"label":"Indexer secret","name":"indexersecret","type":"text","placeholder":secretHint,"mandatory":false});
-	inputs.add({"label":"Reminder interval (hours)","name":"remindhours","type":"text","placeholder":"4","mandatory":true,"value":remindNow});
+	// The interval is stored in hours and shown in minutes.
+	remindNowMins = "240";
+	if(remindNow.matches("[0-9]+(\\.[0-9]+)?"))
+	{
+		remindNowMins = (remindNow.toDecimal() * 60).round(0).toLong().toString();
+	}
+	inputs.add({"label":"Reminder interval (minutes)","name":"remindminutes","type":"text","placeholder":"240","mandatory":true,"value":remindNowMins});
 	confidenceInput = Map();
 	confidenceInput.put("label","Minimum routing confidence (%)");
 	confidenceInput.put("name","minconfidence");

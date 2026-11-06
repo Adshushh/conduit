@@ -401,16 +401,17 @@ if(assignee == me || (isLead && assignee == "unassigned") || (isAdmin && !isRepo
 	{
 		cardSlides = tcLeadSlides;
 	}
-	if(status == "Open" && (assignee == me || assignee == "unassigned"))
+	if(status == "Open" && assignee == me)
 	{
 		buttons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		if(assignee == me)
-		{
-			buttons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		}
+		buttons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		buttons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		buttons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		buttons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	}
+	else if(status == "Open" && assignee == "unassigned" && isLead)
+	{
+		buttons.add({"label":"Assign…","type":"+","key":"pick-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		buttons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 	}
 	else if(status == "In progress" && assignee == me)
 	{

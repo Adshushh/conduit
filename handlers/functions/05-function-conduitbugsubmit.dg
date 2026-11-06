@@ -1086,7 +1086,6 @@ openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action"
 openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 routeOutcome = "";
 if(newAssignee != "")
 {
@@ -1221,61 +1220,12 @@ if(newAssignee == "")
 		tcDecideSlides.add(tcDecideTable);
 	}
 	leadButtons = List();
+	leadButtons.add({"label":"Assign…","type":"+","key":"pick-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+	leadButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 	if(lowConfidence)
 	{
-		// Close call: let the lead pick from the likely owners.
+		// Close call: the lead picks the owner in the Assign form.
 		leadTitle = ticketId + " · Who should own this?";
-		assignShown = 0;
-		candIndex = 0;
-		for each ac in candList
-		{
-			acEmail = ifnull(ac.get("cliq"),"").toString().toLowerCase();
-			if(assignShown < 2 && acEmail != "" && !declined.toList(",").contains(acEmail))
-			{
-				acName = ifnull(ac.get("name"),"").toString().trim();
-				if(acName == "")
-				{
-					acName = acEmail.getPrefix("@");
-				}
-				if(acName.contains(" "))
-				{
-					acName = acName.getPrefix(" ");
-				}
-				// Buttons hold about 20 characters, so only really long names get shortened.
-				if(acName.length() > 13)
-				{
-					acName = acName.subString(0,12) + "…";
-				}
-				acLabel = "Assign " + acName;
-				assignButton = Map();
-				assignButton.put("label",acLabel);
-				assignButton.put("type","+");
-				assignButton.put("key","assignto-" + recordId + "-" + candIndex.toString());
-				assignButton.put("action",{"type":"invoke.function","data":{"name":"conduitticketaction"}});
-				leadButtons.add(assignButton);
-				assignShown = assignShown + 1;
-			}
-			candIndex = candIndex + 1;
-		}
-		for each b in openButtons
-		{
-			bKey = b.get("key");
-			if(bKey.startsWith("forward-") || bKey.startsWith("needinfo-") || bKey.startsWith("wontfix-"))
-			{
-				leadButtons.add(b);
-			}
-		}
-	}
-	else
-	{
-		// Nobody owns it yet, so leave out Not mine.
-		for each b in openButtons
-		{
-			if(!b.get("key").startsWith("notmine-"))
-			{
-				leadButtons.add(b);
-			}
-		}
 	}
 	adminsDelivered = true;
 	try

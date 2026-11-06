@@ -205,18 +205,20 @@ if(formName == "settings")
 		return {"type":"form_error","text":"The indexer URL must start with https://","inputs":{"indexerurl":"Enter a valid https:// URL"}};
 	}
 	indexerSecret = ifnull(values.get("indexersecret"),"").toString().trim();
-	remindText = ifnull(values.get("remindhours"),"").toString().trim();
+	// The form asks for minutes; the interval is stored in hours so tickets and reminders stay the same.
+	remindText = ifnull(values.get("remindminutes"),"").toString().trim();
 	remindHours = 4;
 	if(remindText != "")
 	{
-		try
+		if(!remindText.matches("[0-9]{1,5}"))
 		{
-			remindHours = remindText.toDecimal();
+			return {"type":"form_error","text":"Reminder interval must be a whole number of minutes.","inputs":{"remindminutes":"Enter minutes, for example 30"}};
 		}
-		catch (err)
+		if(remindText.toLong() < 5)
 		{
-			return {"type":"form_error","text":"Reminder interval must be a number.","inputs":{"remindhours":"Enter a number of hours"}};
+			return {"type":"form_error","text":"Reminders are checked every 5 minutes, so the interval must be at least 5.","inputs":{"remindminutes":"At least 5 minutes"}};
 		}
+		remindHours = (remindText.toDecimal() / 60).round(4);
 	}
 	confidenceText = ifnull(values.get("minconfidence"),"").toString().trim().replaceAll("%","");
 	minConfidence = 60;
@@ -1332,6 +1334,22 @@ else if(formName == "ticketnote")
 		return {"type":"form_error","text":ticketId + " was merged into another ticket."};
 	}
 	// The form may have sat open for a while, so check the ticket again.
+	if(op == "pick")
+	{
+		pickLeads = escalateTo.replaceAll(" ","").toLowerCase().toList(",");
+		if(!pickLeads.contains(me) && !isAdmin)
+		{
+			return {"type":"form_error","text":"Only " + escalateName + " can choose who owns " + ticketId + "."};
+		}
+		if(status != "Open" || assignee != "unassigned")
+		{
+			return {"type":"form_error","text":label + " is already " + statusWords + " with " + assignee + "."};
+		}
+	}
+	if(op == "needinfo" && status != "In progress")
+	{
+		return {"type":"form_error","text":"Need info is available once the bug is accepted."};
+	}
 	if(op == "wontfix" || op == "forward" || op == "needinfo")
 	{
 		if(assignee != me && assignee != "unassigned")
@@ -1494,7 +1512,7 @@ else if(formName == "ticketnote")
 		}
 		return {"text":outcome};
 	}
-	else if(op == "forward")
+	else if(op == "forward" || op == "pick")
 	{
 		fwdRaw = ifnull(values.get("email"),"").toString().trim();
 		fwdText = fwdRaw;
@@ -1570,8 +1588,16 @@ else if(formName == "ticketnote")
 		openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		cardText = cardText + "\n\n↪️ Forwarded to you by *" + myName + "*";
+		cardTitle = ticketId + " · Forwarded to you";
+		if(op == "pick")
+		{
+			cardTitle = ticketId + " · New bug for you";
+			cardText = cardText + "\n\n👤 Assigned to you by *" + myName + "*";
+		}
+		else
+		{
+			cardText = cardText + "\n\n↪️ Forwarded to you by *" + myName + "*";
+		}
 		if(note != "")
 		{
 			cardText = cardText + ": " + note;
@@ -1582,7 +1608,7 @@ else if(formName == "ticketnote")
 			dmMsg = Map();
 			dmMsg.put("text",cardText);
 			dmMsg.put("slides",tcSlides);
-			dmMsg.put("card",{"title":ticketId + " · Forwarded to you","theme":"modern-inline"});
+			dmMsg.put("card",{"title":cardTitle,"theme":"modern-inline"});
 			dmMsg.put("buttons",openButtons);
 			dmMsg.put("userids",newAssignee);
 			dmResp = zoho.cliq.postToBot(botName,dmMsg);
@@ -1600,11 +1626,37 @@ else if(formName == "ticketnote")
 			return {"type":"form_error","text":newAssignee + " isn't a member of this organization, or Flux can't reach them.","inputs":{"email":"Not reachable through Flux"}};
 		}
 		zoho.cliq.updateRecord(dbName,recordId,{"status":"Open","assignee":newAssignee});
-		stMap.put("fw",(ifnull(stMap.get("fw"),"0").toString().toLong() + 1).toString());
-		// A lead forwarding a bug Conduit left to them counts as the lead choosing someone else.
-		if(ifnull(stMap.get("f"),"").toString() == "lead" && ifnull(stMap.get("pk"),"").toString() == "" && assignee == "unassigned")
+		if(op == "forward")
 		{
-			stMap.put("pk","other");
+			stMap.put("fw",(ifnull(stMap.get("fw"),"0").toString().toLong() + 1).toString());
+			// A lead forwarding a bug Conduit left to them counts as the lead choosing someone else.
+			if(ifnull(stMap.get("f"),"").toString() == "lead" && ifnull(stMap.get("pk"),"").toString() == "" && assignee == "unassigned")
+			{
+				stMap.put("pk","other");
+			}
+		}
+		// The lead picked in the Assign form: top candidate, someone else, or themselves.
+		if(op == "pick" && ifnull(stMap.get("pk"),"").toString() == "")
+		{
+			topEmail = "";
+			for each topCand in candList
+			{
+				topCandEmail = ifnull(topCand.get("cliq"),"").toString().toLowerCase();
+				if(topEmail == "" && topCandEmail != "" && !declined.toList(",").contains(topCandEmail))
+				{
+					topEmail = topCandEmail;
+				}
+			}
+			pickKind = "other";
+			if(newAssignee == topEmail)
+			{
+				pickKind = "top";
+			}
+			else if(newAssignee == me)
+			{
+				pickKind = "self";
+			}
+			stMap.put("pk",pickKind);
 		}
 		// Save the stats record as meta field 8. Field 7 (followers) gets "-" when empty.
 		stText = "";
@@ -1656,6 +1708,10 @@ else if(formName == "ticketnote")
 			zoho.cliq.updateRecord(routeDb,routeId,{"pending":"","reminders":0,"changedat":nowMs});
 		}
 		outcome = "↪️ " + label + " forwarded to " + newAssignee + " by " + myName + ".";
+		if(op == "pick")
+		{
+			outcome = "👤 " + label + " was assigned to " + newAssignee + " by " + myName + ".";
+		}
 		if(note != "")
 		{
 			outcome = outcome + "\n*Comment:* " + note;
@@ -1690,6 +1746,10 @@ else if(formName == "ticketnote")
 			}
 		}
 		editMsg = {"text":cardInfo + "\n\n↪️ *Forwarded to " + newAssignee + ".*","card":{"title":ticketId + " · Forwarded","theme":"modern-inline"},"slides":tcSlides};
+		if(op == "pick")
+		{
+			editMsg = {"text":cardInfo + "\n\n👤 *Assigned to " + newAssignee + ".*","card":{"title":ticketId + " · Assigned","theme":"modern-inline"},"slides":tcSlides};
+		}
 		// Refresh the card that opened this form so its buttons go away.
 		if(msgChat != "" && msgId != "")
 		{
@@ -2324,7 +2384,6 @@ else if(formName == "ticketnote")
 			openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 			openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 			openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-			openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 			routeOutcome = "";
 			if(newAssignee != "")
 			{
@@ -2444,61 +2503,12 @@ else if(formName == "ticketnote")
 					tcDecideSlides.add(tcDecideTable);
 				}
 				leadButtons = List();
+				leadButtons.add({"label":"Assign…","type":"+","key":"pick-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+				leadButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 				if(lowConfidence)
 				{
-					// Close call: let the lead pick from the likely owners.
+					// Close call: the lead picks the owner in the Assign form.
 					leadTitle = ticketId + " · Who should own this?";
-					assignShown = 0;
-					candIndex = 0;
-					for each ac in candList
-					{
-						acEmail = ifnull(ac.get("cliq"),"").toString().toLowerCase();
-						if(assignShown < 2 && acEmail != "" && !declined.toList(",").contains(acEmail))
-						{
-							acName = ifnull(ac.get("name"),"").toString().trim();
-							if(acName == "")
-							{
-								acName = acEmail.getPrefix("@");
-							}
-							if(acName.contains(" "))
-							{
-								acName = acName.getPrefix(" ");
-							}
-							// Buttons hold about 20 characters, so only really long names get shortened.
-							if(acName.length() > 13)
-							{
-								acName = acName.subString(0,12) + "…";
-							}
-							acLabel = "Assign " + acName;
-							assignButton = Map();
-							assignButton.put("label",acLabel);
-							assignButton.put("type","+");
-							assignButton.put("key","assignto-" + recordId + "-" + candIndex.toString());
-							assignButton.put("action",{"type":"invoke.function","data":{"name":"conduitticketaction"}});
-							leadButtons.add(assignButton);
-							assignShown = assignShown + 1;
-						}
-						candIndex = candIndex + 1;
-					}
-					for each b in openButtons
-					{
-						bKey = b.get("key");
-						if(bKey.startsWith("forward-") || bKey.startsWith("needinfo-") || bKey.startsWith("wontfix-"))
-						{
-							leadButtons.add(b);
-						}
-					}
-				}
-				else
-				{
-					// Nobody owns it yet, so leave out Not mine.
-					for each b in openButtons
-					{
-						if(!b.get("key").startsWith("notmine-"))
-						{
-							leadButtons.add(b);
-						}
-					}
 				}
 				adminsDelivered = true;
 				try
@@ -2647,7 +2657,6 @@ else if(formName == "ticketnote")
 		openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-		openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		workButtons = List();
 		workButtons.add({"label":"Mark fixed","type":"+","key":"fixed-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		workButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
@@ -2661,6 +2670,9 @@ else if(formName == "ticketnote")
 		if(assignee == "unassigned")
 		{
 			target = escalateTo;
+			replyButtons = List();
+			replyButtons.add({"label":"Assign…","type":"+","key":"pick-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			replyButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		}
 		delivered = true;
 		try

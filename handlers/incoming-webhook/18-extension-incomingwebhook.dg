@@ -387,7 +387,6 @@ for each wanted in statusList
 							openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 							openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 							openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-							openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 							cardText = cardText + "\n\n⏰ *Reminder:* this bug is still waiting for you.";
 							delivered = true;
 							try
@@ -634,7 +633,6 @@ for each wanted in statusList
 							openButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 							openButtons.add({"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 							openButtons.add({"label":"Forward","type":"+","key":"forward-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
-							openButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 							routeOutcome = "";
 							if(newAssignee != "")
 							{
@@ -679,7 +677,7 @@ for each wanted in statusList
 									dmMsg.put("text",cardText);
 									dmMsg.put("slides",tcLeadSlides);
 									dmMsg.put("card",{"title":ticketId + " · Needs an owner","theme":"modern-inline"});
-									dmMsg.put("buttons",openButtons);
+									dmMsg.put("buttons",{{"label":"Assign…","type":"+","key":"pick-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}},{"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}}});
 									dmMsg.put("userids",escalateTo);
 									dmResp = zoho.cliq.postToBot(botName,dmMsg);
 									if(dmResp != null && dmResp.get("code") != null)
