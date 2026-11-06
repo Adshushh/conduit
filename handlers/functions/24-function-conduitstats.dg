@@ -394,6 +394,8 @@ blockersAccepted = 0;
 blockersFast = 0;
 projectNums = Map();
 personNums = Map();
+unreadableTimes = 0;
+unreadableSample = "";
 for each t in tickets
 {
 	meta = t.get("meta").toString().toList(",");
@@ -434,6 +436,14 @@ for each t in tickets
 	catch (err)
 	{
 		createdMs = 0;
+	}
+	if(createdMs == 0)
+	{
+		unreadableTimes = unreadableTimes + 1;
+		if(unreadableSample == "")
+		{
+			unreadableSample = ifnull(t.get("created_time"),"(empty)").toString();
+		}
 	}
 	ageMs = nowMs - createdMs;
 	inPeriod = (periodDays == 0 || ageMs <= periodMs);
@@ -689,6 +699,11 @@ if(trackedSince > 0)
 	sinceText = "Routing and speed count bugs filed since " + zoho.currentdate.subDay(sinceDays).toString("dd MMM yyyy") + ".";
 }
 cardText = "*" + scopeText + "* · " + periodName + "\n" + sinceText;
+// tickets whose filing time cannot be read only count under All time
+if(unreadableTimes > 0 && isAdmin)
+{
+	cardText = cardText + "\n" + unreadableTimes.toString() + " older tickets have no readable filing time (Cliq sent: " + unreadableSample + "), so they only count under All time.";
+}
 if(leftNotes.size() > 0)
 {
 	joined8 = "";
