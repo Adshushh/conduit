@@ -41,21 +41,12 @@ if(targetId == "newbug")
 	inputs.add({"type":"hidden","name":"srcchat","value":"widget"});
 	return {"type":"form","title":"Report a bug","name":"conduitBugForm","button_label":"Submit","inputs":inputs,"action":{"type":"invoke.function","name":"conduitbugsubmit"}};
 }
-// Stats: admins and team leads get a card in Flux with one button per period.
+// Stats: team leads get a card in Flux with one button per period.
 if(targetId == "stats")
 {
 	statsAllowed = false;
 	try
 	{
-		p = zoho.cliq.extension.getProperties("admins");
-		if(p != null && p.get("admins") != null)
-		{
-			statsAdmins = p.get("admins").toString().toLowerCase().toList(",");
-			if(statsAdmins.contains(me))
-			{
-				statsAllowed = true;
-			}
-		}
 		p = zoho.cliq.extension.getProperties("services");
 		if(p != null && p.get("services") != null)
 		{
@@ -75,7 +66,7 @@ if(targetId == "stats")
 	}
 	if(!statsAllowed)
 	{
-		return {"type":"banner","text":"Statistics are for admins and team leads.","status":"failure"};
+		return {"type":"banner","text":"Statistics are for team leads.","status":"failure"};
 	}
 	statsButtons = List();
 	statsButtons.add({"label":"7 days","type":"+","key":"stats-p7","action":{"type":"invoke.function","data":{"name":"conduitstats"}}});
@@ -150,8 +141,8 @@ catch (err)
 	info "settings could not be read";
 }
 isAdmin = admins.toList(",").contains(me);
-// Only the team lead assigns; admins set up repos and links. Without a lead, the admins stand in.
-isLead = lead == me || (lead == "" && isAdmin);
+// Only the team lead acts on tickets; admins only set up repos and links.
+isLead = lead == me;
 isReporter = reporter == me || followers.toList(";").contains(me);
 
 statusText = status;
@@ -174,7 +165,7 @@ else if(status == "Fixed")
 buttons = List();
 cardTitle = ticketId + " · " + statusText;
 
-if(assignee == me || (isLead && assignee == "unassigned") || (isAdmin && !isReporter))
+if(assignee == me || isLead)
 {
 	// Developers and leads get the full card and their buttons.
 	candList = List();

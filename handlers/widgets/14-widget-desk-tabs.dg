@@ -1,13 +1,8 @@
-// Desk widget: tabs. Leads and admins also get Overview and Needs an owner.
+// Desk widget: tabs. Team leads also get Overview and Needs an owner. Admins get nothing extra.
 me = user.get("email").toLowerCase();
 isLead = false;
 try
 {
-	p = zoho.cliq.extension.getProperties("admins");
-	if(p != null && p.get("admins") != null && p.get("admins").toString().toLowerCase().toList(",").contains(me))
-	{
-		isLead = true;
-	}
 	p = zoho.cliq.extension.getProperties("services");
 	if(p != null && p.get("services") != null)
 	{

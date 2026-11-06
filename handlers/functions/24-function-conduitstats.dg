@@ -1,5 +1,5 @@
 // conduitstats: the period buttons on the Conduit stats card in Flux. Each click redraws the card.
-// Admins see every project; team leads only their own and never routing accuracy.
+// Team leads only, for the projects they lead. Admins only set up repos and links, so they get no stats.
 dbName = "conduittickets";
 botName = "flux";
 me = user.get("email").toLowerCase();
@@ -73,7 +73,8 @@ catch (err)
 	info "settings could not be read";
 }
 adminList = admins.toList(",");
-isAdmin = adminList.contains(me);
+// Admins get no ticket views; isAdmin stays false so every count is limited to the lead projects.
+isAdmin = false;
 leadProjects = List();
 for each svcName in services.keys()
 {
@@ -82,9 +83,9 @@ for each svcName in services.keys()
 		leadProjects.add(svcName);
 	}
 }
-if(!isAdmin && leadProjects.size() == 0)
+if(leadProjects.size() == 0)
 {
-	return {"text":"Statistics are for admins and team leads."};
+	return {"text":"Statistics are for team leads."};
 }
 
 // Once a day, check that linked developers still belong to the organization.
@@ -700,7 +701,7 @@ if(trackedSince > 0)
 }
 cardText = "*" + scopeText + "* · " + periodName + "\n" + sinceText;
 // tickets whose filing time cannot be read only count under All time
-if(unreadableTimes > 0 && isAdmin)
+if(unreadableTimes > 0)
 {
 	cardText = cardText + "\n" + unreadableTimes.toString() + " older tickets have no readable filing time (Cliq sent: " + unreadableSample + "), so they only count under All time.";
 }
@@ -718,8 +719,8 @@ if(leftNotes.size() > 0)
 	cardText = cardText + "\n👋 " + joined8;
 }
 
-// Routing: admins only
-if(isAdmin)
+// Routing: team leads, for their own projects
+if(leadProjects.size() > 0)
 {
 	accuracyText = "—";
 	if(directDone > 0)
@@ -828,7 +829,7 @@ for each projName in projectNums.keys()
 		handoffText = (pn.get("moves").toLong().toDecimal() / pn.get("tracked").toLong()).round(1).toString();
 	}
 	projectRow.put("Hand-offs",handoffText);
-	if(isAdmin)
+	if(leadProjects.size() > 0)
 	{
 		projectAccuracy = "—";
 		if(pn.get("done").toLong() > 0)
@@ -841,7 +842,7 @@ for each projName in projectNums.keys()
 }
 if(projectRows.size() > 0)
 {
-	if(isAdmin)
+	if(leadProjects.size() > 0)
 	{
 		slides.add({"type":"table","title":"Projects","data":{"headers":{"Project","Filed","Open now","Duplicates","Hand-offs","Right first time"},"rows":projectRows}});
 	}

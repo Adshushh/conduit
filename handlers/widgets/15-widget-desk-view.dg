@@ -1,4 +1,4 @@
-// Desk widget: the view. Overview dashboard for team leads and admins, ticket cards for everyone.
+// Desk widget: the view. Overview dashboard for team leads, ticket cards for everyone. Admins get nothing extra.
 dbName = "conduittickets";
 me = user.get("email").toLowerCase();
 tab = "assigned";
@@ -42,7 +42,8 @@ try
 		assetBase = assetBase + "/assets/";
 	}
 	adminList = admins.toList(",");
-	isAdmin = adminList.contains(me);
+	// Admins only set up repos and links, so they get no ticket views here.
+	isAdmin = false;
 	leadProjects = List();
 	for each svcName in services.keys()
 	{
@@ -51,7 +52,7 @@ try
 			leadProjects.add(svcName);
 		}
 	}
-	isLead = (isAdmin || leadProjects.size() > 0);
+	isLead = leadProjects.size() > 0;
 	// Admins and team leads also get a Stats button, which sends the stats card to Flux.
 	if(isLead)
 	{
@@ -225,7 +226,7 @@ try
 	{
 		if(!isLead)
 		{
-			return {"type":"applet","data_type":"sections","sections":{{"id":"none","elements":{{"type":"title","text":"Overview is for team leads and admins"},{"type":"subtext","text":"Your bugs are under Assigned to me and Reported by me."}}}},"header":header};
+			return {"type":"applet","data_type":"sections","sections":{{"id":"none","elements":{{"type":"title","text":"Overview is for team leads"},{"type":"subtext","text":"Your bugs are under Assigned to me and Reported by me."}}}},"header":header};
 		}
 		openStatuses = {"Open","In progress","Needs info","Fixed"};
 		openCount = 0;
@@ -257,8 +258,8 @@ try
 		oldest = List();
 		for each row in rows
 		{
-			// leads see their own projects; admins see everything
-			if(!isAdmin && !leadProjects.contains(row.get("project")))
+			// leads see their own projects
+			if(!leadProjects.contains(row.get("project")))
 			{
 				continue;
 			}
@@ -327,7 +328,7 @@ try
 				}
 			}
 			// routed right first time: sent straight to a developer who took it with no hand-offs
-			if(isAdmin && ifnull(stMap.get("v"),"").toString() == "direct" && createdMs > 0 && ageMs <= 30 * dayMs)
+			if(ifnull(stMap.get("v"),"").toString() == "direct" && createdMs > 0 && ageMs <= 30 * dayMs)
 			{
 				moves = ifnull(stMap.get("nm"),"0").toString().toLong() + ifnull(stMap.get("fw"),"0").toString().toLong() + ifnull(stMap.get("rm"),"0").toString().toLong();
 				accepted = acceptText != "";
@@ -434,8 +435,8 @@ try
 			bannerEl.put("style",{"view":"carousel","size":"large"});
 			sections.add({"id":"cover","elements":{bannerEl,{"type":"text","text":"\n"}}});
 		}
-		scopeText = "All projects";
-		if(!isAdmin)
+		scopeText = "";
+		if(isLead)
 		{
 			scopeText = "";
 			for each lp in leadProjects
@@ -486,7 +487,7 @@ try
 		kpi.put("title","✅ " + fixed30.toString());
 		kpi.put("description","Fixed · 30 days");
 		kpis.add(kpi);
-		if(isAdmin)
+		if(isLead)
 		{
 			rightText = "–";
 			if(directDone > 0)
