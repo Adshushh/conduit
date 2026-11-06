@@ -226,13 +226,104 @@ if(sent == 0)
 	return {"text":"Couldn't attach that to " + ticketId + "." + failed};
 }
 
-// Note the screenshots on the ticket so whoever gets it later knows.
-details = ifnull(ticket.get("details"),"").toString();
-if(!details.contains("*Screenshots:*"))
+// Keep the images on the indexer too, so whoever gets the bug later can still see them.
+shotUrl = "";
+shotCount = 0;
+try
 {
-	details = details + "\n\n*Screenshots:*\n";
+	idxUrl = "";
+	idxSecret = "";
+	p = zoho.cliq.extension.getProperties("indexer");
+	if(p != null && p.get("indexer") != null)
+	{
+		idxMap = p.get("indexer").toMap();
+		idxUrl = ifnull(idxMap.get("url"),"").toString();
+		idxSecret = ifnull(idxMap.get("secret"),"").toString();
+	}
+	shotNs = "";
+	p = zoho.cliq.extension.getProperties("services");
+	if(p != null && p.get("services") != null)
+	{
+		shotSvc = p.get("services").toMap().get(tService);
+		if(shotSvc != null)
+		{
+			shotNs = ifnull(shotSvc.get("namespace"),"").toString();
+		}
+	}
+	if(idxUrl != "" && idxSecret != "" && shotNs != "")
+	{
+		shotParts = List();
+		for each shotFile in attachments
+		{
+			shotFile.setParamName("files");
+			shotParts.add(shotFile);
+		}
+		shotParts.add({"paramName":"namespace","content":shotNs,"stringPart":"true"});
+		shotParts.add({"paramName":"record_id","content":recordId,"stringPart":"true"});
+		shotResp = invokeurl
+		[
+			url :idxUrl + "/shots/add"
+			type :POST
+			headers:{"X-Conduit-Secret":idxSecret}
+			files:shotParts
+			detailed:true
+		];
+		if(shotResp.get("responseCode").toString() == "200")
+		{
+			shotBody = shotResp.get("responseText").toString().toMap();
+			shotUrl = ifnull(shotBody.get("url"),"").toString();
+			shotCount = ifnull(shotBody.get("count"),0).toString().toLong();
+		}
+		else
+		{
+			info "screenshots not stored: " + shotResp.get("responseCode").toString();
+		}
+	}
 }
-details = details + names;
+catch (err)
+{
+	info "screenshots not stored: " + err;
+}
+
+// Note the screenshots on the ticket. With the indexer copy, one link opens all of them.
+details = ifnull(ticket.get("details"),"").toString();
+oldNames = "";
+keptParts = "";
+shotPartNo = 0;
+detailParts = details.toList("\n\n*");
+for each detailPart in detailParts
+{
+	if(shotPartNo == 0)
+	{
+		keptParts = detailPart;
+	}
+	else if(detailPart.startsWith("Screenshots:*"))
+	{
+		oldNames = detailPart.getSuffix("Screenshots:*").trim();
+	}
+	else
+	{
+		keptParts = keptParts + "\n\n*" + detailPart;
+	}
+	shotPartNo = shotPartNo + 1;
+}
+if(shotUrl != "")
+{
+	shotWord = " screenshots";
+	if(shotCount == 1)
+	{
+		shotWord = " screenshot";
+	}
+	details = keptParts + "\n\n*Screenshots:* " + shotCount.toString() + shotWord + " · [View](" + shotUrl + ")";
+}
+else
+{
+	if(oldNames != "")
+	{
+		oldNames = oldNames + "\n";
+	}
+	details = keptParts + "\n\n*Screenshots:*\n" + oldNames + names;
+}
 fitIn = details;
 // details holds 990 characters. Trim the description and old updates first, never the file list.
 fitParts = fitIn.toString().toList("\n\n*");
@@ -334,4 +425,9 @@ if(fitOut.length() > 990)
 }
 details = fitOut;
 zoho.cliq.updateRecord(dbName,recordId,{"details":details});
-return {"text":"📎 Attached to *" + ticketId + "* · " + tTitle};
+attachedText = "📎 Attached to *" + ticketId + "* · " + tTitle;
+if(shotUrl != "")
+{
+	attachedText = attachedText + "\nWhoever the bug moves to can open them from the ticket.";
+}
+return {"text":attachedText};

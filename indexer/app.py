@@ -57,11 +57,19 @@ Environment variables
                         answers before Cliq gives up; the AI is skipped first.
     DUP_THRESHOLD       optional. How similar a new bug must be to an open ticket
                         to count as a duplicate, default 0.87
+    STRATUS_URL         optional. The Catalyst Stratus bucket URL for screenshots, e.g.
+                        https://conduit-shots-development.zohostratus.com. Uses the ZOHO_*
+                        Self Client, which then also needs Stratus.fileop.CREATE and
+                        Stratus.fileop.READ (and ZohoCatalyst.buckets.objects.DELETE).
+    STRATUS_TTL_DAYS    optional. Days screenshots are kept, default 90
+    CATALYST_PROJECT_ID optional. Lets removing a project or /sweep delete its screenshots
+                        right away instead of waiting for them to expire
 
 Runs on Zoho Catalyst AppSail (reads X_ZOHO_CATALYST_LISTEN_PORT) or any host
 that sets PORT, such as Render.
 """
 import hashlib
+from html import escape
 import hmac
 import json
 import os
@@ -79,6 +87,7 @@ import quickml
 import registry
 import repos
 import router
+import shots
 import tickets
 
 app = Flask(__name__)
@@ -111,6 +120,19 @@ LLM = {
 }
 
 PUBLIC_URL = os.environ.get("CONDUIT_PUBLIC_URL", "").rstrip("/")
+
+
+def _shots_token():
+    return quickml.access_token(LLM["quickml"])
+
+
+SHOTS = {
+    "url": os.environ.get("STRATUS_URL", "").strip().rstrip("/"),
+    "ttl_days": int(os.environ.get("STRATUS_TTL_DAYS", "90") or 90),
+    "project_id": os.environ.get("CATALYST_PROJECT_ID", "").strip(),
+    "api": os.environ.get("CATALYST_API_URL", "https://api.catalyst.zoho.com"),
+    "token": _shots_token if os.environ.get("ZOHO_REFRESH_TOKEN") else None,
+}
 REINDEX_DELAY = float(os.environ.get("REINDEX_DELAY", "120") or 120)
 DUP_THRESHOLD = float(os.environ.get("DUP_THRESHOLD", tickets.DEFAULT_THRESHOLD) or tickets.DEFAULT_THRESHOLD)
 
@@ -278,6 +300,7 @@ def health():
         "ai": ai_label(),
         "registration": "open" if (SECRET and REGISTER_KEY) else "off",
         "reminders": f"every {TICK_MINUTES:g} min" if TICK_MINUTES > 0 else "on demand",
+        "screenshots": "on" if shots.configured(SHOTS) else "off",
     })
 
 
@@ -468,6 +491,7 @@ def forget_repo():
         ok = index_repo.clear_namespace(get_host(), PINECONE_KEY, repos.physical(key, "a"))
         ok = index_repo.clear_namespace(get_host(), PINECONE_KEY, repos.physical(key, "b")) and ok
         tickets.forget(get_host(), PINECONE_KEY, key)
+        clear_shots(key)
         record = repos.load(get_host(), PINECONE_KEY, SECRET, rkey)
         if record:
             repos.delete_hook(record.get("repo", ""), record.get("token", ""), record.get("hook_id"))
@@ -597,7 +621,104 @@ def tickets_clear():
         ok = tickets.forget(get_host(), PINECONE_KEY, body["namespace"])
     except (index_repo.IndexerError, requests.RequestException) as e:
         return jsonify({"error": f"could not reach Pinecone: {e.__class__.__name__}"}), 502
+    clear_shots(body["namespace"])
     return jsonify({"cleared": bool(ok)})
+
+
+def clear_shots(scoped_namespace):
+    """Delete a project's screenshots. Best effort: whatever is left expires on its own."""
+    if not shots.configured(SHOTS):
+        return False
+    try:
+        return shots.clear(SHOTS, scoped_namespace)
+    except (shots.ShotsError, quickml.QuickMLError, requests.RequestException):
+        return False
+
+
+@app.post("/shots/add")
+def shots_add():
+    """Keep a ticket's screenshots. Multipart form: namespace, record_id and one or more image files."""
+    tenant = caller()
+    if tenant is None:
+        return jsonify({"error": "wrong or missing secret"}), 401
+    if not shots.configured(SHOTS):
+        return jsonify({"error": "screenshots are not set up on the indexer (STRATUS_URL)"}), 503
+    namespace = str(request.form.get("namespace", "")).strip()
+    if not NAMESPACE_RE.match(namespace):
+        return jsonify({"error": "namespace must be lowercase letters, digits, - or _"}), 400
+    record_id = str(request.form.get("record_id", "")).strip()
+    if not shots.RECORD_RE.match(record_id):
+        return jsonify({"error": "record_id must be digits"}), 400
+    files = []
+    skipped = []
+    uploads = [u for field in request.files for u in request.files.getlist(field)]
+    for upload in uploads:
+        name = upload.filename or "screenshot"
+        ctype = shots.image_type(name, upload.mimetype)
+        data = upload.read(shots.MAX_BYTES + 1)
+        if not ctype or not data or len(data) > shots.MAX_BYTES:
+            skipped.append(name)
+            continue
+        files.append((name, ctype, data))
+    if not files:
+        return jsonify({"error": "no images up to 10 MB were sent", "skipped": skipped}), 400
+    key = scoped(tenant, namespace)
+    try:
+        count = shots.add(SHOTS, key, record_id, files)
+    except (shots.ShotsError, quickml.QuickMLError, requests.RequestException) as err:
+        return jsonify({"error": f"could not store the screenshots: {err}"}), 502
+    url = f"{public_base()}/shots/{shots.link_token(SECRET, key, record_id)}"
+    return jsonify({"count": count, "url": url, "skipped": skipped})
+
+
+SHOTS_PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Screenshots</title>
+<style>body{{margin:0;background:#1e1e1e;color:#eee;font:15px system-ui,sans-serif}}
+header{{padding:18px 20px;font-weight:600}}main{{padding:0 20px 20px;display:grid;gap:18px}}
+figure{{margin:0;background:#2a2a2a;border-radius:10px;overflow:hidden}}
+img{{display:block;max-width:100%;margin:auto}}figcaption{{padding:8px 12px;color:#aaa;font-size:13px}}</style>
+</head><body><header>Screenshots · {count}</header><main>{items}</main></body></html>"""
+
+
+@app.get("/shots/<token>")
+def shots_page(token):
+    """One page with all screenshots of a ticket. The link is signed, so only Conduit can make one."""
+    found = shots.read_token(SECRET, token) if SECRET else None
+    if not found or not shots.configured(SHOTS):
+        return "Not found", 404
+    try:
+        items = shots.listing(SHOTS, found[0], found[1])
+    except (shots.ShotsError, quickml.QuickMLError, requests.RequestException):
+        return "Screenshots are not reachable right now", 502
+    parts = []
+    for n, item in enumerate(items, 1):
+        name = escape(str(item.get("name", "")))
+        parts.append(f'<figure><a href="{token}/{n}"><img src="{token}/{n}" alt="{name}"></a>'
+                     f"<figcaption>{name}</figcaption></figure>")
+    if not parts:
+        parts.append("<p>No screenshots, or they have expired.</p>")
+    resp = app.response_class(SHOTS_PAGE.format(count=len(items), items="".join(parts)), mimetype="text/html")
+    resp.headers["Cache-Control"] = "private, max-age=300"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
+@app.get("/shots/<token>/<int:number>")
+def shots_image(token, number):
+    found = shots.read_token(SECRET, token) if SECRET else None
+    if not found or not shots.configured(SHOTS):
+        return "Not found", 404
+    try:
+        got = shots.fetch(SHOTS, found[0], found[1], number)
+    except (shots.ShotsError, quickml.QuickMLError, requests.RequestException):
+        return "Screenshot is not reachable right now", 502
+    if not got:
+        return "Not found", 404
+    data, ctype, _ = got
+    resp = app.response_class(data, mimetype=ctype)
+    resp.headers["Cache-Control"] = "private, max-age=86400"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @app.post("/tickets/similar")
