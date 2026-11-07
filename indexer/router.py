@@ -116,6 +116,25 @@ def search_chunks(host, api_key, namespace, text, top_k=8, timeout=15):
 
 # ---------------------------------------------------------------- LLM
 
+# Words that show a question is about the code, which a reporter cannot answer
+CODE_WORDS = re.compile(
+    r"\b(code|function|method|variable|property|properties|database|db|api|endpoint|handler|"
+    r"deluge|python|script|repo|repository|commit|stack ?trace|server|backend|query|schema|field|"
+    r"stored|storage|memory|cache|config|module|class|parameter|payload|json|null)\b", re.I)
+
+
+def reporter_question(question, hits):
+    """True when a reporter can answer the question: it is not about code or a file in the repo."""
+    if CODE_WORDS.search(question) or "'" in question and re.search(r"'[a-z_]+'", question):
+        return False
+    lowered = question.lower()
+    for hit in hits:
+        name = hit.get("path", "").rsplit("/", 1)[-1].lower()
+        if name and name in lowered:
+            return False
+    return not re.search(r"\b[\w-]+\.(py|js|ts|dg|java|go|rb|php|cs|json|ya?ml)\b", lowered)
+
+
 def llm_triage(llm, title, description, severity, hits, ask_questions, deadline=None):
     """Return {"ranked": [hit indexes], "note": str, "questions": [str],
     "code_level": "high"|"medium"|"low"|"", "code_reason": str}, {"error": str}, or None."""
@@ -128,9 +147,12 @@ def llm_triage(llm, title, description, severity, hits, ask_questions, deadline=
             code = code.split("\n", 1)[1] if "\n" in code else ""
         snippets.append(f"[{i}] {hit['path']} (lines {hit['lines']})\n{code[:SNIPPET_CHARS]}")
     ask = (
-        "If the report lacks something a developer needs to find the bug (steps to reproduce, "
-        "expected vs actual behaviour, which page or screen), add up to 3 short questions for the "
-        "reporter, each under 90 characters. If the report is clear enough, return an empty list."
+        "If the report lacks something a developer needs to find the bug, add up to 3 short questions "
+        "for the reporter, each under 90 characters. The reporter is a user who saw the bug, not a "
+        "developer: ask only about what they did and saw (the steps, what happened, what they expected, "
+        "which page or screen, device or browser, whether it happens every time, any error message). "
+        "Never ask about code, files, functions, variables, settings storage, databases or how the "
+        "product is built. If the report is clear enough, return an empty list."
         if ask_questions else "Return an empty list for questions."
     )
     prompt = (
@@ -189,7 +211,8 @@ def llm_triage(llm, title, description, severity, hits, ask_questions, deadline=
         index = to_index(item, hits)
         if index is not None:
             ranked.append(index)
-    questions = [str(q).strip()[:100] for q in data.get("questions", []) if str(q).strip()][:3]
+    questions = [str(q).strip()[:100] for q in data.get("questions", [])
+                 if str(q).strip() and reporter_question(str(q), hits)][:3]
     level = str(data.get("confidence", "")).strip().lower()
     return {"ranked": list(dict.fromkeys(ranked))[:3],
             "note": clean_note(str(data.get("note", "")), hits)[:400],

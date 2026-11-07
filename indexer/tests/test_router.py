@@ -534,6 +534,16 @@ class LlmTriageTest(support.TestCase):
         result, _ = self.triage(Response(200, {"choices": [{"message": {"content": content}}]}))
         self.assertEqual(result["code_level"], "")
 
+    def test_code_questions_are_dropped(self):
+        content = ('{"ranked": [0], "note": "", "questions": ['
+                   '"Is the \'people\' property stored in a database or just memory?", '
+                   '"Did a.py change recently?", '
+                   '"Which page were you on when it happened?", '
+                   '"Does it happen every time?"]}')
+        result, post = self.triage(Response(200, {"choices": [{"message": {"content": content}}]}))
+        self.assertEqual(result["questions"], ["Which page were you on when it happened?", "Does it happen every time?"])
+        self.assertIn("Never ask about code", post.call_args.kwargs["json"]["messages"][1]["content"])
+
     def test_no_questions_when_not_asked(self):
         content = '{"ranked": [0], "note": "", "questions": ["Steps?"]}'
         result, _ = self.triage(Response(200, {"choices": [{"message": {"content": content}}]}), ask=False)
