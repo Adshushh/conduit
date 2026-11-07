@@ -1615,6 +1615,16 @@ else if(formName == "ticketnote")
 			{
 				return {"type":"form_error","text":newAssignee + " isn't a member of this organization.","inputs":{"email":"Only members of this organization"}};
 			}
+			if(op == "forward" && newAssignee == me)
+			{
+				return {"type":"form_error","text":"You already have this bug. Choose someone else.","inputs":{"email":"Choose someone else"}};
+			}
+			fwdReporters = followers.toLowerCase().toList(",");
+			fwdReporters.add(reporter.toLowerCase());
+			if(fwdReporters.contains(newAssignee))
+			{
+				return {"type":"form_error","text":newAssignee + " reported this bug, so it can't be given to them.","inputs":{"email":"Choose someone other than the reporter"}};
+			}
 			cardText = tcText;
 			openButtons = List();
 			openButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});

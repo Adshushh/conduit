@@ -525,11 +525,29 @@ if(op == "pick")
 	}
 	pickOptions = List();
 	pickSeen = List();
-	myOption = Map();
-	myOption.put("label","Myself");
-	myOption.put("value",me);
-	pickOptions.add(myOption);
-	pickSeen.add(me);
+	// The people who reported the bug are never offered as its owner.
+	pickReporters = List();
+	pickReporters.add(reporter.toLowerCase());
+	pickFollowerList = followers.toLowerCase().toList(",");
+	for each pickFollower in pickFollowerList
+	{
+		if(pickFollower.trim() != "")
+		{
+			pickReporters.add(pickFollower.trim());
+		}
+	}
+	for each pickReporter in pickReporters
+	{
+		pickSeen.add(pickReporter);
+	}
+	if(!pickReporters.contains(me))
+	{
+		myOption = Map();
+		myOption.put("label","Myself");
+		myOption.put("value",me);
+		pickOptions.add(myOption);
+		pickSeen.add(me);
+	}
 	defaultPick = "";
 	declinedList = declined.toLowerCase().toList(",");
 	// Conduit candidates first, best match first, with their confidence
@@ -651,9 +669,9 @@ if(op == "pick")
 			pickOptions.add(mOption);
 		}
 	}
-	if(defaultPick == "")
+	if(defaultPick == "" && pickOptions.size() > 0)
 	{
-		defaultPick = me;
+		defaultPick = pickOptions.get(0).get("value");
 	}
 	msgRef = "";
 	try
