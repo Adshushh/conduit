@@ -20,6 +20,12 @@ if(data.get("action") != "tick")
 
 // Unowned bugs are collected per team lead and sent as one message at the end.
 leadDigest = Map();
+// What this tick did, sent back to the indexer so problems show on its health page
+repChecked = 0;
+repNoRoute = 0;
+repDue = 0;
+repSent = 0;
+repProblems = List();
 maxLeadReminders = 3;
 statusList = {"Open","Needs info"};
 for each wanted in statusList
@@ -100,6 +106,15 @@ for each wanted in statusList
 				escalateName = "the " + tService + " team lead";
 				waitMs = (meta.get(5).toDecimal() * 3600000).toLong();
 				routeResp = zoho.cliq.getRecords(routeDb,{"criteria":"ticketrec==" + recordId},"conduitdata");
+				repChecked = repChecked + 1;
+				if(routeResp.get("status") == null || !routeResp.get("status").equalsIgnoreCase("SUCCESS") || routeResp.get("list").size() == 0)
+				{
+					repNoRoute = repNoRoute + 1;
+					if(repProblems.size() < 5 && routeResp.get("status") != null && !routeResp.get("status").equalsIgnoreCase("SUCCESS"))
+					{
+						repProblems.add(ticketId + " routes: " + routeResp.toString().left(120));
+					}
+				}
 				if(routeResp.get("status") != null && routeResp.get("status").equalsIgnoreCase("SUCCESS") && routeResp.get("list").size() > 0)
 				{
 					routeRec = routeResp.get("list").get(0);
@@ -118,6 +133,7 @@ for each wanted in statusList
 					}
 					if(nowMs - changedAt > waitMs)
 					{
+						repDue = repDue + 1;
 						if(status == "Needs info")
 						{
 							if(reminders == 0)
@@ -401,11 +417,23 @@ for each wanted in statusList
 								if(dmResp != null && dmResp.get("code") != null)
 								{
 									delivered = false;
+									if(repProblems.size() < 5)
+									{
+										repProblems.add(ticketId + " reminder: " + dmResp.toString().left(120));
+									}
 								}
 							}
 							catch (err)
 							{
 								delivered = false;
+								if(repProblems.size() < 5)
+								{
+									repProblems.add(ticketId + " reminder: " + err);
+								}
+							}
+							if(delivered)
+							{
+								repSent = repSent + 1;
 							}
 							zoho.cliq.updateRecord(routeDb,routeId,{"reminders":1,"changedat":nowMs},"conduitdata");
 						}
@@ -791,6 +819,10 @@ for each wanted in statusList
 			catch (err)
 			{
 				info "reminder skipped for " + ifnull(t.get("ticketid"),"?") + ": " + err;
+				if(repProblems.size() < 5)
+				{
+					repProblems.add(ifnull(t.get("ticketid"),"?").toString() + ": " + err);
+				}
 			}
 		}
 	}
@@ -813,11 +845,32 @@ for each leadKey in leadDigest.keys()
 		digestMsg = Map();
 		digestMsg.put("text",headText + dueText + "\n\nAssign them from *Desk → Needs an owner*, or from their cards in this chat.");
 		digestMsg.put("userids",leadKey);
-		zoho.cliq.postToBot(botName,digestMsg,"conduitdata");
+		digestResp = zoho.cliq.postToBot(botName,digestMsg,"conduitdata");
+		if(digestResp != null && digestResp.get("code") != null)
+		{
+			if(repProblems.size() < 5)
+			{
+				repProblems.add("lead " + leadKey + ": " + digestResp.toString().left(120));
+			}
+		}
+		else
+		{
+			repSent = repSent + 1;
+		}
 	}
 	catch (err)
 	{
 		info "could not remind " + leadKey;
+		if(repProblems.size() < 5)
+		{
+			repProblems.add("lead " + leadKey + ": " + err);
+		}
 	}
 }
-return Map();
+report = Map();
+report.put("checked",repChecked);
+report.put("noroute",repNoRoute);
+report.put("due",repDue);
+report.put("sent",repSent);
+report.put("problems",repProblems);
+return report;

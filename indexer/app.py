@@ -746,7 +746,7 @@ def ping_org(endpoint, token, answer=None):
     try:
         r = requests.post(endpoint, params={"zapikey": token}, json={"action": "tick"}, timeout=30)
         if answer is not None:
-            answer["text"] = (r.text or "")[:300]
+            answer["text"] = (r.text or "")[:800]
         return r.status_code
     except requests.RequestException as err:
         if answer is not None:
@@ -779,7 +779,7 @@ def ping_orgs():
         app_id = re.search(r"/applications/(\d+)/", org["endpoint"])
         results.append({"org": org.get("tenant", "") or "original", "host": host,
                         "app": app_id.group(1) if app_id else "",
-                        "code": code, "reply": answer.get("text", "")[:200]})
+                        "code": code, "reply": answer.get("text", "")[:800]})
     last_tick.clear()
     last_tick.update(at=stamp(now()), orgs=len(orgs), delivered=ok, results=results)
     return len(orgs), ok, None
