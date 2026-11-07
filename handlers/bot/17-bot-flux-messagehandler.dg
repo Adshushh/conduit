@@ -454,7 +454,80 @@ try
 	}
 	details = fitOut;
 	zoho.cliq.updateRecord(dbName,recordId,{"details":details});
+	// Screenshots sent while the developer waits for an answer count as the reply to their question.
+	answeredQuestion = false;
+	if(ticket.get("status") == "Needs info" && assignee != "unassigned")
+	{
+		step = "telling the developer";
+		replyRouteId = "";
+		previousStatus = "In progress";
+		replyQuestion = "";
+		replyRoutes = zoho.cliq.getRecords("conduitroutes",{"criteria":"ticketrec==" + recordId});
+		if(replyRoutes.get("status") != null && replyRoutes.get("status").toString().equalsIgnoreCase("SUCCESS") && replyRoutes.get("list").size() > 0)
+		{
+			replyRoute = replyRoutes.get("list").get(0);
+			replyRouteId = replyRoute.get("id").toString();
+			replyPending = ifnull(replyRoute.get("pending"),"").toString();
+			if(replyPending.startsWith("assignee:"))
+			{
+				previousStatus = replyPending.subString(9);
+			}
+			replyQuestion = ifnull(replyRoute.get("questions"),"").toString();
+		}
+		if(previousStatus != "Open" && previousStatus != "In progress")
+		{
+			previousStatus = "In progress";
+		}
+		zoho.cliq.updateRecord(dbName,recordId,{"status":previousStatus});
+		if(replyRouteId != "")
+		{
+			zoho.cliq.updateRecord("conduitroutes",replyRouteId,{"pending":"","reminders":0,"changedat":nowMs});
+		}
+		replyButtons = List();
+		if(previousStatus == "In progress")
+		{
+			replyButtons.add({"label":"Mark fixed","type":"+","key":"fixed-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			replyButtons.add({"label":"Need info","type":"+","key":"needinfo-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		}
+		else
+		{
+			replyButtons.add({"label":"Accept","type":"+","key":"accept-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+			replyButtons.add({"label":"Not mine","type":"-","key":"notmine-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		}
+		shotCountText = attachments.size().toString() + " screenshots";
+		if(attachments.size() == 1)
+		{
+			shotCountText = "1 screenshot";
+		}
+		replyText = "💬 The reporter replied to your question on *" + ticketId + "* · " + tTitle + " with " + shotCountText;
+		if(shotUrl != "")
+		{
+			replyText = replyText + " · [View](" + shotUrl + ")";
+		}
+		if(replyQuestion != "")
+		{
+			replyText = replyText + "\n*Your question:* " + replyQuestion;
+		}
+		try
+		{
+			replyMsg = Map();
+			replyMsg.put("text",replyText);
+			replyMsg.put("card",{"title":ticketId + " · Reporter answered","theme":"modern-inline"});
+			replyMsg.put("buttons",replyButtons);
+			replyMsg.put("userids",assignee);
+			zoho.cliq.postToBot(botName,replyMsg);
+			answeredQuestion = true;
+		}
+		catch (err)
+		{
+			info "could not tell the developer";
+		}
+	}
 	attachedText = "📎 Attached to *" + ticketId + "* · " + tTitle;
+	if(answeredQuestion)
+	{
+		attachedText = attachedText + "\nSent to the developer as your answer to their question.";
+	}
 	if(shotUrl != "")
 	{
 		attachedText = attachedText + "\nWhoever the bug moves to can open them from the ticket.";

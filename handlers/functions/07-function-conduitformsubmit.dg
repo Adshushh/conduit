@@ -1843,6 +1843,7 @@ else if(formName == "ticketnote")
 		}
 		answerButtons = List();
 		answerButtons.add({"label":"Answer","type":"+","key":"answer-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+		answerButtons.add({"label":"Add screenshots","type":"+","key":"attach-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 		askMsg = {"text":"❓ " + myName + " has a question about " + label + ":\n" + note,"buttons":answerButtons};
 		sent = true;
 		try

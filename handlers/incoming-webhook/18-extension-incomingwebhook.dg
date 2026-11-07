@@ -140,6 +140,7 @@ for each wanted in statusList
 							{
 								answerButtons = List();
 								answerButtons.add({"label":"Answer","type":"+","key":"answer-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
+								answerButtons.add({"label":"Add screenshots","type":"+","key":"attach-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}});
 								remindMsg = {"text":"⏰ Reminder: " + label + " is waiting for your answer before a developer can work on it.","buttons":answerButtons};
 								sent = true;
 								try
