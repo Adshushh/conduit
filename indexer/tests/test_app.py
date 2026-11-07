@@ -306,5 +306,27 @@ class TickReportTest(support.TestCase):
         self.assertNotIn("SECRETKEY", str(report))
         self.assertNotIn("TOKEN", str(report))
 
+    def test_reminder_handler_can_post_a_report(self):
+        app_module.last_tick.clear()
+        app_module.tick_reports.clear()
+        orgs = [{"tenant": "o123456789", "endpoint": "https://cliq.zoho.com/api/v2/applications/8876/incoming?appkey=K", "token": "T"}]
+        sent = {}
+
+        def fake_post(url, params=None, json=None, timeout=None):
+            sent.update(json or {})
+            return support.Response(200, text="ok")
+        client = app_module.app.test_client()
+        with mock.patch.object(app_module.registry, "load", return_value=orgs), \
+                mock.patch.object(app_module.requests, "post", side_effect=fake_post):
+            client.get("/tick", headers={"X-Conduit-Secret": support.SECRET})
+        self.assertIn("/tick/report/o123456789.", sent["report_url"])
+        path = "/" + sent["report_url"].split("://", 1)[1].split("/", 1)[1]
+        self.assertEqual(client.post(path, json={"checked": 3, "due": 1, "sent": 0, "problems": ["x"]}).status_code, 200)
+        report = client.get("/").get_json()["last_tick"]["reports"]["o123456789"]
+        self.assertEqual((report["checked"], report["due"], report["sent"]), (3, 1, 0))
+        # a changed or made-up link is refused
+        self.assertEqual(client.post(path[:-3] + "abc", json={}).status_code, 404)
+        self.assertEqual(client.post("/tick/report/o1.1.abc", json={}).status_code, 404)
+
 if __name__ == "__main__":
     unittest.main()

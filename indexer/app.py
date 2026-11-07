@@ -740,11 +740,15 @@ def tickets_similar():
     return jsonify({"matches": matches, "threshold": DUP_THRESHOLD, "best": info.get("best", 0)})
 
 
-def ping_org(endpoint, token, answer=None):
+def ping_org(endpoint, token, answer=None, report_url=""):
     """Tick one org's copy of Conduit through its extension incoming webhook.
-    When answer is a dict, Cliq's reply text is kept there (it tells why a tick failed)."""
+    When answer is a dict, Cliq's reply text is kept there (it tells why a tick failed).
+    report_url is where the reminder handler may post what it did (Cliq does not pass its answer back)."""
+    body = {"action": "tick"}
+    if report_url:
+        body["report_url"] = report_url
     try:
-        r = requests.post(endpoint, params={"zapikey": token}, json={"action": "tick"}, timeout=30)
+        r = requests.post(endpoint, params={"zapikey": token}, json=body, timeout=30)
         if answer is not None:
             answer["text"] = (r.text or "")[:800]
         return r.status_code
@@ -755,6 +759,28 @@ def ping_org(endpoint, token, answer=None):
 
 
 last_tick = {}        # what the last reminder tick did, shown on the health page (no keys)
+tick_reports = {}     # org -> the last report its reminder handler posted back
+public_seen = {"base": ""}  # this service's address, learnt from requests, for the ticker thread
+REPORT_TTL = 600      # seconds a report link stays valid
+
+
+def report_token(tenant, when=None):
+    """A short-lived link token that lets one org's reminder handler post its tick report."""
+    when = int(when if when is not None else time.time())
+    org = tenant or "original"
+    sig = hmac.new(SECRET.encode(), f"report:{org}:{when}".encode(), hashlib.sha256).hexdigest()[:24]
+    return f"{org}.{when}.{sig}"
+
+
+def read_report_token(token):
+    parts = (token or "").split(".")
+    if len(parts) != 3 or not parts[1].isdigit() or not re.match(r"^[a-z0-9]{1,20}$", parts[0]):
+        return None
+    org, when, sig = parts[0], int(parts[1]), parts[2]
+    good = hmac.new(SECRET.encode(), f"report:{org}:{when}".encode(), hashlib.sha256).hexdigest()[:24]
+    if not hmac.compare_digest(good, sig) or abs(time.time() - when) > REPORT_TTL:
+        return None
+    return org
 
 
 def ping_orgs():
@@ -769,9 +795,11 @@ def ping_orgs():
         return 0, 0, f"could not read the org list: {err}"
     ok = 0
     results = []
+    base = PUBLIC_URL or public_seen["base"]
     for org in orgs:
         answer = {}
-        code = ping_org(org["endpoint"], org["token"], answer)
+        report_url = f"{base}/tick/report/{report_token(org.get('tenant', ''))}" if base else ""
+        code = ping_org(org["endpoint"], org["token"], answer, report_url)
         if code in (200, 204):
             ok += 1
         # the Cliq host and the org id say which org it was; the endpoint key and token stay hidden
@@ -782,6 +810,8 @@ def ping_orgs():
                         "code": code, "reply": answer.get("text", "")[:800]})
     last_tick.clear()
     last_tick.update(at=stamp(now()), orgs=len(orgs), delivered=ok, results=results)
+    if tick_reports:
+        last_tick["reports"] = dict(tick_reports)
     return len(orgs), ok, None
 
 
@@ -846,11 +876,31 @@ def tick():
     given = request.args.get("secret", "") or request.headers.get("X-Conduit-Secret", "")
     if not SECRET or not hmac.compare_digest(given, SECRET):
         return jsonify({"error": "wrong or missing secret"}), 401
+    public_seen["base"] = public_base()
     orgs, delivered, error = ping_orgs()
     out = {"orgs": orgs, "delivered": delivered}
     if error:
         out["error"] = error
     return jsonify(out)
+
+
+@app.post("/tick/report/<token>")
+def tick_report(token):
+    """The reminder handler posts what a tick did: counts and the first errors. Shown on the health page."""
+    org = read_report_token(token) if SECRET else None
+    if not org:
+        return jsonify({"error": "unknown or expired report link"}), 404
+    raw = request.get_data(as_text=True)[:2000]
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        data = {"text": raw}
+    if not isinstance(data, dict):
+        data = {"text": str(data)[:2000]}
+    data["at"] = stamp(now())
+    tick_reports[org] = data
+    last_tick.setdefault("reports", {})[org] = data
+    return jsonify({"ok": True})
 
 
 @app.post("/reminders/connect")

@@ -873,4 +873,23 @@ report.put("noroute",repNoRoute);
 report.put("due",repDue);
 report.put("sent",repSent);
 report.put("problems",repProblems);
+// Cliq does not pass this answer back to the indexer, so post it to the report link it sent
+reportUrl = ifnull(data.get("report_url"),"").toString();
+if(reportUrl.startsWith("https://"))
+{
+	try
+	{
+		invokeurl
+		[
+			url :reportUrl
+			type :POST
+			parameters:report.toString()
+			headers:{"Content-Type":"application/json"}
+		];
+	}
+	catch (err)
+	{
+		info "tick report not sent: " + err;
+	}
+}
 return report;
