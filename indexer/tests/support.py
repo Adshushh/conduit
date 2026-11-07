@@ -26,7 +26,6 @@ os.environ.update({
     "CONDUIT_SECRET": SECRET,
     "CONDUIT_REGISTER_KEY": REGISTER_KEY,
     "PINECONE_API_KEY": "test-pinecone-key",
-    "TICK_MINUTES": "0",
     "LLM_API_KEY": "",
     "QUICKML_URL": "",
     "CLIQ_WEBHOOK_TOKEN": "",

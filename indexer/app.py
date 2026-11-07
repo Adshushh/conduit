@@ -35,8 +35,6 @@ Environment variables
                         "indexing finished" message.
     CLIQ_API_BASE       optional. Default https://cliq.zoho.com; India accounts
                         use https://cliq.zoho.in
-    TICK_MINUTES        optional. How often to tick connected orgs while awake,
-                        default 10. 0 turns it off (Catalyst Cron calls /tick anyway).
     LLM_API_KEY         optional. Turns on AI triage. A Groq key (gsk_...) by default.
     LLM_BASE_URL        optional. Any OpenAI-compatible endpoint; default Groq,
                         https://api.groq.com/openai/v1
@@ -100,7 +98,6 @@ CLIQ_TOKEN = os.environ.get("CLIQ_WEBHOOK_TOKEN", "")
 CLIQ_BOT = os.environ.get("CLIQ_BOT_NAME", "conduit")
 CLIQ_BASE = os.environ.get("CLIQ_API_BASE", "https://cliq.zoho.com").rstrip("/")
 CLIQ_APPKEYS = [k.strip() for k in os.environ.get("CLIQ_APPKEYS", "").split(",") if k.strip()]
-TICK_MINUTES = float(os.environ.get("TICK_MINUTES", "10") or 0)
 LLM = {
     "key": os.environ.get("LLM_API_KEY", ""),
     "base": os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1"),
@@ -301,7 +298,7 @@ def health():
         "service": "conduit-indexer", "ok": not problems, "problems": problems,
         "ai": ai_label(),
         "registration": "open" if (SECRET and REGISTER_KEY) else "off",
-        "reminders": f"every {TICK_MINUTES:g} min" if TICK_MINUTES > 0 else "on demand",
+        "reminders": "sent when the Catalyst cron calls /tick",
         "screenshots": "on" if shots.configured(SHOTS) else "off",
         "last_tick": last_tick or "none since the last restart",
     })
@@ -760,7 +757,7 @@ def ping_org(endpoint, token, answer=None, report_url=""):
 
 last_tick = {}        # what the last reminder tick did, shown on the health page (no keys)
 tick_reports = {}     # org -> the last report its reminder handler posted back
-public_seen = {"base": ""}  # this service's address, learnt from requests, for the ticker thread
+public_seen = {"base": ""}  # this service's address, learnt from the /tick request
 REPORT_TTL = 600      # seconds a report link stays valid
 dead_strikes = {}     # org -> ticks in a row that Cliq refused with an invalid token
 DEAD_AFTER = 12       # such ticks in a row before the org is dropped (an hour at 5 minutes)
@@ -831,15 +828,6 @@ def ping_orgs():
     return len(orgs), ok, None
 
 
-def ticker():
-    """Ping the bots every TICK_MINUTES while the service is awake."""
-    while True:
-        time.sleep(TICK_MINUTES * 60)
-        ping_orgs()
-
-
-if SECRET and TICK_MINUTES > 0:
-    threading.Thread(target=ticker, daemon=True).start()
 
 
 @app.get("/flux.png")

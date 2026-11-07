@@ -8,7 +8,6 @@ import sys
 
 os.environ.setdefault("CONDUIT_SECRET", "ci-smoke-test")
 os.environ.setdefault("PINECONE_API_KEY", "ci-smoke-test")
-os.environ["TICK_MINUTES"] = "0"
 sys.path.insert(0, os.getcwd())
 
 import app  # noqa: E402
