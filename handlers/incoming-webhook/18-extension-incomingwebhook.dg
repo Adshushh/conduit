@@ -143,7 +143,7 @@ for each wanted in statusList
 									try
 									{
 										remindMsg.put("userids",reporter);
-										zoho.cliq.postToBot(botName,remindMsg);
+										zoho.cliq.postToBot(botName,remindMsg,"conduitdata");
 									}
 									catch (err)
 									{
@@ -397,7 +397,7 @@ for each wanted in statusList
 								dmMsg.put("card",{"title":ticketId + " · Reminder","theme":"modern-inline"});
 								dmMsg.put("buttons",openButtons);
 								dmMsg.put("userids",assignee);
-								dmResp = zoho.cliq.postToBot(botName,dmMsg);
+								dmResp = zoho.cliq.postToBot(botName,dmMsg,"conduitdata");
 								if(dmResp != null && dmResp.get("code") != null)
 								{
 									delivered = false;
@@ -645,7 +645,7 @@ for each wanted in statusList
 									dmMsg.put("card",{"title":ticketId + " · New bug for you","theme":"modern-inline"});
 									dmMsg.put("buttons",openButtons);
 									dmMsg.put("userids",newAssignee);
-									dmResp = zoho.cliq.postToBot(botName,dmMsg);
+									dmResp = zoho.cliq.postToBot(botName,dmMsg,"conduitdata");
 									if(dmResp != null && dmResp.get("code") != null)
 									{
 										delivered = false;
@@ -679,7 +679,7 @@ for each wanted in statusList
 									dmMsg.put("card",{"title":ticketId + " · Needs an owner","theme":"modern-inline"});
 									dmMsg.put("buttons",{{"label":"Assign…","type":"+","key":"pick-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}},{"label":"Won't fix","type":"-","key":"wontfix-" + recordId,"action":{"type":"invoke.function","data":{"name":"conduitticketaction"}}}});
 									dmMsg.put("userids",escalateTo);
-									dmResp = zoho.cliq.postToBot(botName,dmMsg);
+									dmResp = zoho.cliq.postToBot(botName,dmMsg,"conduitdata");
 									if(dmResp != null && dmResp.get("code") != null)
 									{
 										adminsDelivered = false;
@@ -777,7 +777,7 @@ for each wanted in statusList
 								try
 								{
 									movedMsg.put("userids",reporter);
-									zoho.cliq.postToBot(botName,movedMsg);
+									zoho.cliq.postToBot(botName,movedMsg,"conduitdata");
 								}
 								catch (err)
 								{
@@ -813,7 +813,7 @@ for each leadKey in leadDigest.keys()
 		digestMsg = Map();
 		digestMsg.put("text",headText + dueText + "\n\nAssign them from *Desk → Needs an owner*, or from their cards in this chat.");
 		digestMsg.put("userids",leadKey);
-		zoho.cliq.postToBot(botName,digestMsg);
+		zoho.cliq.postToBot(botName,digestMsg,"conduitdata");
 	}
 	catch (err)
 	{

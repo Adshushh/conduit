@@ -141,6 +141,7 @@ Indexer source is in `indexer/` (from `conduit-indexer-v14.zip`, without the bun
   - Reusing a loop variable as an ordinary variable.
 - Always `.toString()` map values before concatenating them.
 - `postToBot` returns null or a map without `code` on success. Check `resp.get("code") != null` for failure.
+- In the incoming webhook (18) there is no user session: every `zoho.cliq.*` call, `postToBot` included, needs the `"conduitdata"` connection as its last argument, or Cliq rejects it (silently inside try/catch).
 - Components must be created **inside the extension**, or calls fail with "getProperties not allowed without connection".
 
 ## Still open
