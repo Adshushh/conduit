@@ -303,6 +303,7 @@ def health():
         "registration": "open" if (SECRET and REGISTER_KEY) else "off",
         "reminders": f"every {TICK_MINUTES:g} min" if TICK_MINUTES > 0 else "on demand",
         "screenshots": "on" if shots.configured(SHOTS) else "off",
+        "last_tick": last_tick or "none since the last restart",
     })
 
 
@@ -739,13 +740,21 @@ def tickets_similar():
     return jsonify({"matches": matches, "threshold": DUP_THRESHOLD, "best": info.get("best", 0)})
 
 
-def ping_org(endpoint, token):
-    """Tick one org's copy of Conduit through its extension incoming webhook."""
+def ping_org(endpoint, token, answer=None):
+    """Tick one org's copy of Conduit through its extension incoming webhook.
+    When answer is a dict, Cliq's reply text is kept there (it tells why a tick failed)."""
     try:
         r = requests.post(endpoint, params={"zapikey": token}, json={"action": "tick"}, timeout=30)
+        if answer is not None:
+            answer["text"] = (r.text or "")[:300]
         return r.status_code
-    except requests.RequestException:
+    except requests.RequestException as err:
+        if answer is not None:
+            answer["text"] = err.__class__.__name__
         return "error"
+
+
+last_tick = {}        # what the last reminder tick did, shown on the health page (no keys)
 
 
 def ping_orgs():
@@ -755,11 +764,24 @@ def ping_orgs():
     try:
         orgs = registry.load(get_host(), PINECONE_KEY, SECRET)
     except (index_repo.IndexerError, requests.RequestException) as err:
+        last_tick.clear()
+        last_tick.update(at=stamp(now()), orgs=0, delivered=0, error=f"could not read the org list: {err}")
         return 0, 0, f"could not read the org list: {err}"
     ok = 0
+    results = []
     for org in orgs:
-        if ping_org(org["endpoint"], org["token"]) in (200, 204):
+        answer = {}
+        code = ping_org(org["endpoint"], org["token"], answer)
+        if code in (200, 204):
             ok += 1
+        # the Cliq host and the org id say which org it was; the endpoint key and token stay hidden
+        host = org["endpoint"].split("/")[2] if "://" in org["endpoint"] else ""
+        app_id = re.search(r"/applications/(\d+)/", org["endpoint"])
+        results.append({"org": org.get("tenant", "") or "original", "host": host,
+                        "app": app_id.group(1) if app_id else "",
+                        "code": code, "reply": answer.get("text", "")[:200]})
+    last_tick.clear()
+    last_tick.update(at=stamp(now()), orgs=len(orgs), delivered=ok, results=results)
     return len(orgs), ok, None
 
 

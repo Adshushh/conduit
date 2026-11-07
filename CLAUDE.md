@@ -47,7 +47,7 @@ Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bu
 | `POST /register` | Per-org secret |
 | `POST /reminders/connect`, `/reminders/disconnect` | Per-org reminder tokens |
 | `GET/POST /tick` | Reminder ticks |
-| `GET /` | Health; shows the AI chain |
+| `GET /` | Health; shows the AI chain, screenshots on/off and `last_tick` (time, orgs, and per org: Cliq host, app id, status code and the start of Cliq's reply; no keys) |
 | `/privacy`, `/terms` | Legal pages |
 | `POST /shots/add` | Store a ticket's screenshots in Catalyst Stratus (multipart: namespace, record_id, files); returns the signed page link |
 | `GET /shots/<token>`, `/shots/<token>/<n>` | One page with all screenshots of a ticket, and each image; the token is signed with `CONDUIT_SECRET` |

@@ -283,5 +283,28 @@ class RemindersTest(AppTest):
         self.assertEqual(body, {"orgs": 2, "delivered": 1})
 
 
+
+class TickReportTest(support.TestCase):
+    """The health page shows what the last reminder tick did, without keys."""
+
+    def test_last_tick_is_reported(self):
+        app_module.last_tick.clear()
+        orgs = [{"tenant": "o123456789",
+                 "endpoint": "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=SECRETKEY",
+                 "token": "TOKEN"}]
+        client = app_module.app.test_client()
+        with mock.patch.object(app_module.registry, "load", return_value=orgs), \
+                mock.patch.object(app_module.requests, "post",
+                                  return_value=support.Response(400, text="Invalid app key")):
+            resp = client.get("/tick", headers={"X-Conduit-Secret": support.SECRET})
+        self.assertEqual(resp.get_json(), {"orgs": 1, "delivered": 0})
+        report = client.get("/").get_json()["last_tick"]
+        self.assertEqual(report["orgs"], 1)
+        row = report["results"][0]
+        self.assertEqual((row["org"], row["host"], row["app"], row["code"]), ("o123456789", "cliq.zoho.com", "8855", 400))
+        self.assertIn("Invalid app key", row["reply"])
+        self.assertNotIn("SECRETKEY", str(report))
+        self.assertNotIn("TOKEN", str(report))
+
 if __name__ == "__main__":
     unittest.main()
