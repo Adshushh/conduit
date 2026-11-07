@@ -123,13 +123,17 @@ if(key.startsWith("linkok~") || key.startsWith("linkno~"))
 		rows.add({"Status":"Declined by " + user.get("first_name")});
 		freshDecisions.put(decisionKey,"Declined by " + user.get("first_name"));
 		zoho.cliq.extension.setProperties({"linkdecisions":freshDecisions.toString()});
-		try
+		// A suggestion from Conduit (key ends in ~s) was never asked for, so nobody is told it was declined.
+		if(reqParts.size() < 5)
 		{
-			zoho.cliq.postToBot("flux",{"text":"Your request to link *" + github + "* wasn't approved. Ask a Conduit admin if you think it should be.","userids":requester});
-		}
-		catch (err)
-		{
-			info "could not notify the requester";
+			try
+			{
+				zoho.cliq.postToBot("flux",{"text":"Your request to link *" + github + "* wasn't approved. Ask a Conduit admin if you think it should be.","userids":requester});
+			}
+			catch (err)
+			{
+				info "could not notify the requester";
+			}
 		}
 		return {"type":"message_edit","text":"Request declined.","card":{"title":"Link request","theme":"modern-inline"},"slides":{{"type":"label","data":rows}}};
 	}

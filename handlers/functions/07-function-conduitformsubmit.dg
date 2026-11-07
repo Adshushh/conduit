@@ -1750,6 +1750,58 @@ else if(formName == "ticketnote")
 			{
 				zoho.cliq.updateRecord(routeDb,routeId,{"pending":"","reminders":0,"changedat":nowMs});
 			}
+			// If the code has authors nobody linked and the new owner is not linked either,
+			// suggest the link to the admins so the next bug in this code routes by itself.
+			try
+			{
+				sugPeople = Map();
+				p = zoho.cliq.extension.getProperties("people");
+				if(p != null && p.get("people") != null)
+				{
+					sugPeople = p.get("people").toMap();
+				}
+				sugLinked = false;
+				for each sugGh in sugPeople.keys()
+				{
+					if(sugPeople.get(sugGh).toString().toLowerCase() == newAssignee)
+					{
+						sugLinked = true;
+					}
+				}
+				sugAdmins = admins.replaceAll(" ","");
+				if(!sugLinked && sugAdmins != "")
+				{
+					sugShown = 0;
+					for each sugCand in candList
+					{
+						sugKey = ifnull(sugCand.get("key"),"").toString().trim();
+						sugCliq = ifnull(sugCand.get("cliq"),"").toString().trim();
+						if(sugShown < 2 && sugCliq == "" && sugKey != "" && !sugKey.contains("~") && !sugKey.contains("[bot]"))
+						{
+							sugShown = sugShown + 1;
+							sugId = zoho.currenttime.toLong().toString() + sugShown.toString();
+							sugButtons = List();
+							sugButtons.add({"label":"Link","type":"+","key":"linkok~" + sugKey + "~" + newAssignee + "~" + sugId + "~s","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+							sugButtons.add({"label":"Not them","type":"-","key":"linkno~" + sugKey + "~" + newAssignee + "~" + sugId + "~s","action":{"type":"invoke.function","data":{"name":"conduitrepomenu"}}});
+							sugRows = List();
+							sugRows.add({"Code author":sugKey});
+							sugRows.add({"Cliq user":newAssignee});
+							sugRows.add({"Bug":ticketId});
+							sugMsg = Map();
+							sugMsg.put("text","🔗 " + ticketId + " has code by *" + sugKey + "*, who is not linked. " + myName + " gave the bug to " + newAssignee + ". Link them so the next bug in this code goes to them directly?");
+							sugMsg.put("card",{"title":"Link suggestion","theme":"modern-inline"});
+							sugMsg.put("slides",{{"type":"label","data":sugRows}});
+							sugMsg.put("buttons",sugButtons);
+							sugMsg.put("userids",sugAdmins);
+							zoho.cliq.postToBot(botName,sugMsg);
+						}
+					}
+				}
+			}
+			catch (err)
+			{
+				info "no link suggestion: " + err;
+			}
 			outcome = "↪️ " + label + " forwarded to " + newAssignee + " by " + myName + ".";
 			if(op == "pick")
 			{
