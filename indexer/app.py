@@ -762,6 +762,8 @@ last_tick = {}        # what the last reminder tick did, shown on the health pag
 tick_reports = {}     # org -> the last report its reminder handler posted back
 public_seen = {"base": ""}  # this service's address, learnt from requests, for the ticker thread
 REPORT_TTL = 600      # seconds a report link stays valid
+dead_strikes = {}     # org -> ticks in a row that Cliq refused with an invalid token
+DEAD_AFTER = 12       # such ticks in a row before the org is dropped (an hour at 5 minutes)
 
 
 def report_token(tenant, when=None):
@@ -802,6 +804,20 @@ def ping_orgs():
         code = ping_org(org["endpoint"], org["token"], answer, report_url)
         if code in (200, 204):
             ok += 1
+        # An extension that was deleted keeps answering "invalid OAuth token". Drop it after a while;
+        # turning reminders on again reconnects an org that was dropped by mistake.
+        tenant = org.get("tenant", "")
+        if code == 401 and "oauthtoken_invalid" in answer.get("text", ""):
+            dead_strikes[tenant] = dead_strikes.get(tenant, 0) + 1
+            if dead_strikes[tenant] >= DEAD_AFTER:
+                try:
+                    registry.remove(get_host(), PINECONE_KEY, tenant)
+                    dead_strikes.pop(tenant, None)
+                    answer["text"] = "dropped: Cliq refused its token on every tick for an hour"
+                except (index_repo.IndexerError, requests.RequestException):
+                    pass
+        else:
+            dead_strikes.pop(tenant, None)
         # the Cliq host and the org id say which org it was; the endpoint key and token stay hidden
         host = org["endpoint"].split("/")[2] if "://" in org["endpoint"] else ""
         app_id = re.search(r"/applications/(\d+)/", org["endpoint"])

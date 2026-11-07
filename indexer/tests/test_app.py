@@ -328,5 +328,31 @@ class TickReportTest(support.TestCase):
         self.assertEqual(client.post(path[:-3] + "abc", json={}).status_code, 404)
         self.assertEqual(client.post("/tick/report/o1.1.abc", json={}).status_code, 404)
 
+    def test_an_org_refused_for_an_hour_is_dropped(self):
+        app_module.dead_strikes.clear()
+        orgs = [{"tenant": "odeadorg00", "endpoint": "https://cliq.zoho.com/api/v2/applications/8855/incoming?appkey=K", "token": "T"}]
+        refused = support.Response(401, text='{"code":"oauthtoken_invalid","message":"Invalid OAuth token passed."}')
+        client = app_module.app.test_client()
+        with mock.patch.object(app_module.registry, "load", return_value=orgs), \
+                mock.patch.object(app_module.registry, "remove") as removed, \
+                mock.patch.object(app_module.requests, "post", return_value=refused):
+            for _ in range(app_module.DEAD_AFTER - 1):
+                client.get("/tick", headers={"X-Conduit-Secret": support.SECRET})
+            removed.assert_not_called()
+            client.get("/tick", headers={"X-Conduit-Secret": support.SECRET})
+            removed.assert_called_once()
+            self.assertEqual(removed.call_args[0][2], "odeadorg00")
+
+    def test_other_failures_do_not_drop_an_org(self):
+        app_module.dead_strikes.clear()
+        orgs = [{"tenant": "obusyorg00", "endpoint": "https://cliq.zoho.com/api/v2/applications/8876/incoming?appkey=K", "token": "T"}]
+        client = app_module.app.test_client()
+        with mock.patch.object(app_module.registry, "load", return_value=orgs), \
+                mock.patch.object(app_module.registry, "remove") as removed, \
+                mock.patch.object(app_module.requests, "post", return_value=support.Response(500, text="busy")):
+            for _ in range(app_module.DEAD_AFTER + 2):
+                client.get("/tick", headers={"X-Conduit-Secret": support.SECRET})
+        removed.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
