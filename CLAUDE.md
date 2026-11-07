@@ -16,7 +16,7 @@ Conduit is a Zoho Cliq extension (built for the Cliqtrix contest) that routes bu
 - Indexer (Catalyst AppSail, development environment): `https://conduit-indexer-10137053285.development.catalystappsail.com`
 - Every change goes out through **Publish** in the extension. The installed (published) copy is what the team uses, and its storage, app key, endpoints **and bot unique name** are separate from the sandbox.
 - **Bot unique name in the published copy is `flux`.** In the sandbox it is `conduitflux`. All handlers use `flux` (`botName = "flux";` / `postToBot("flux", …)`), so Flux cards fail in the sandbox.
-- Marketplace incoming-webhook endpoint (used in `conduitrepomenu` for reminders): app **8855**.
+- Marketplace incoming-webhook endpoint (used in `conduitrepomenu` for reminders): app **8876** since the rebuild (8855 was the deleted extension; its registration still answers 401 on each tick).
 
 ## Architecture
 1. **Cliq extension (Deluge)** — commands (4, the maximum), buttons, forms, one widget (the maximum), bot, incoming webhook.
